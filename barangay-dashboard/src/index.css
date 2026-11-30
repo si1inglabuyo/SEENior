@@ -914,25 +914,7 @@ h4 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase;
 .lh-frame { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 @media print {
   .lh-sec, .lh-cols, .lh-kpis, .lh-sig, .lh-table tr { break-inside: avoid; }
-  /* Tighter on paper so a summary fits one A4 page; a long one closes its border on each page. */
-  .lh-head { gap: 12px; padding-bottom: 5px; border-bottom-width: 3px; }
-  .lh-logo { width: 58px; height: 58px; }
-  .lh-brgy { font-size: 18px; }
-  .lh-osca { font-size: 13px; }
-  .lh-addr { font-size: 11px; }
-  .rpt .lh-title { margin: 8px 0 6px; font-size: 16px; }
-  .lh-meta > div { padding: 4px 8px; gap: 2px; }
-  .lh-meta b, .lh-meta span { font-size: 12px; }
-  .lh-sec { padding: 4px 8px 6px; }
-  .lh-sec h2 { margin-bottom: 4px; font-size: 12px; }
-  .lh-kpis > div { padding: 4px; }
-  .lh-kpis b { font-size: 15px; }
-  .lh-kpis span { font-size: 10px; }
-  .lh-chartbox .rpt-chart { max-height: 120px; }
-  .lh-table th, .lh-table td { padding: 2px 6px; font-size: 11px; }
-  .lh-sig { min-height: 56px; }
-  .lh-sig > div { font-size: 12px; }
-  .rpt-conf { margin-top: 10px; padding-top: 4px; font-size: 9.5px; }
+  /* A report that runs past one page repeats its frame border on every page (.lh-frame above). */
 }
 
 /* --- dispatch: hall status, area warning, pook grid, tiers, Responders and response panel --- */
