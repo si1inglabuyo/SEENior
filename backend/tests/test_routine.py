@@ -135,10 +135,41 @@ def test_history_row_rejects_anything_else(bad):
         RoutineHistoryRow(**{**HIST, **bad})
 
 
-def test_history_is_capped_at_thirty_days_of_twenty_cells():
-    RoutineHistorySync(rows=[HIST] * 600)
+def test_history_upload_takes_an_old_apps_31_days_but_not_unbounded_lists():
+    # Apps up to 1.84 send 31 days x 20 cells = 620 rows; that was refused at 600.
+    RoutineHistorySync(rows=[HIST] * 620)
+    RoutineHistorySync(rows=[HIST] * 700)
     with pytest.raises(ValidationError):
-        RoutineHistorySync(rows=[HIST] * 601)
+        RoutineHistorySync(rows=[HIST] * 701)
+
+
+def _days_of_cells(n_days, end=date(2026, 11, 30)):
+    from typing import get_args
+    from app.schemas.routine import TimeBlock, Feature
+    return [
+        RoutineHistoryRow(**dict(HIST, day=end - timedelta(days=i), feature_name=f, time_block=b))
+        for i in range(n_days) for f in get_args(Feature) for b in get_args(TimeBlock)
+    ]
+
+
+def test_history_keeps_the_newest_thirty_days_of_a_31_day_upload():
+    rows = _days_of_cells(31)
+    assert len(rows) == 620
+    kept = routes.newest_history_days(rows)
+    days = {r.day for r in kept}
+    assert len(kept) == 600 and len(days) == 30
+    assert min(days) == date(2026, 11, 1) and max(days) == date(2026, 11, 30)
+
+
+def test_history_short_upload_is_kept_whole():
+    rows = _days_of_cells(5)
+    assert routes.newest_history_days(rows) == rows
+
+
+def test_history_sync_accepts_an_old_apps_31_day_upload():
+    rows = [r.model_dump() for r in _days_of_cells(31, end=date.today())]
+    db, out = _sync(rows)
+    db.commit.assert_awaited()
 
 
 def test_history_table_holds_one_row_per_day_and_cell():

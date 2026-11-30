@@ -43,12 +43,16 @@ class RoutineHistoryRow(BaseModel):
     is_estimate: bool
 
 
-# 30 days of 20 cells. More than that is not a fingerprint history, so it is refused.
+# What the cloud keeps: 30 days of 20 cells.
 HISTORY_DAYS = 30
+# What one upload may carry. A little over HISTORY_DAYS, because app versions up to 1.84 send
+# 31 days (their window counted both ends) and were refused with a 422 at exactly 600. The
+# handler keeps the newest HISTORY_DAYS days and drops the rest instead of refusing.
+UPLOAD_MAX_DAYS = 35
 
 
 class RoutineHistorySync(BaseModel):
-    rows: list[RoutineHistoryRow] = Field(max_length=HISTORY_DAYS * 20)
+    rows: list[RoutineHistoryRow] = Field(max_length=UPLOAD_MAX_DAYS * 20)
 
 
 class RoutineHistoryOut(BaseModel):

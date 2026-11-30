@@ -184,6 +184,16 @@ async def read_routine(
     return await _read_routine(await _viewable_senior(sync_id, db, user), db)
 
 
+def newest_history_days(rows: list) -> list:
+    """Only the rows of the newest HISTORY_DAYS days in the upload; older ones are dropped.
+
+    An older app sends one day too many (31). Dropping the oldest keeps its upload working
+    instead of refusing all of it.
+    """
+    keep = set(sorted({r.day for r in rows}, reverse=True)[:HISTORY_DAYS])
+    return [r for r in rows if r.day in keep]
+
+
 @router.put("/{sync_id}/routine/history", response_model=RoutineHistoryOut)
 async def sync_routine_history(
     payload: RoutineHistorySync,
@@ -209,7 +219,8 @@ async def sync_routine_history(
 
     # A repeated cell would make Postgres refuse the whole statement; the last one wins.
     cells = {
-        (r.day, r.feature_name, r.time_block): r for r in payload.rows if r.day >= cutoff
+        (r.day, r.feature_name, r.time_block): r
+        for r in newest_history_days([r for r in payload.rows if r.day >= cutoff])
     }
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if cells:
