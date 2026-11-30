@@ -79,6 +79,9 @@ private fun DemoSection(viewModel: DemoViewModel = viewModel()) {
         DemoButton("Simulate low movement", "movement_score far below baseline", idle) {
             viewModel.simulateLowMovement()
         }
+        DemoButton("Simulate quiet spell (both)", "Still AND phone unused in one reading: expect ONE alert", idle) {
+            viewModel.simulateQuietSpell()
+        }
 
         Section("Layer 2")
         DemoButton(

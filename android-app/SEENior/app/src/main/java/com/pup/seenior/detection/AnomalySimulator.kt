@@ -42,6 +42,66 @@ object AnomalySimulator {
         LOW_MOVEMENT("movement_score", "movement")
     }
 
+    /**
+     * What [simulateQuietSpell] produced: the alerts the detector created from one reading, and
+     * the routine alert that is open afterwards (with its timeline, to show a joined signal).
+     */
+    sealed interface QuietSpellResult {
+        data class Done(val created: List<Alert>, val open: Alert?) : QuietSpellResult
+        data object NoBaseline : QuietSpellResult
+        data object NoSenior : QuietSpellResult
+        data object SuppressedByNap : QuietSpellResult
+    }
+
+    /**
+     * One reading where stillness AND the untouched phone are both far past their usual
+     * (z = 4.0 each), as in a real quiet spell. Before 2026-11-30 this opened two alerts; now
+     * the second signal joins the first. Movement is pinned to its median. Goes through
+     * [MedianMadDetector.evaluate] like a live reading, so the alert is real.
+     */
+    suspend fun simulateQuietSpell(db: SeniorAppDatabase): QuietSpellResult {
+        val senior = db.seniorDao().getOnboardedSenior() ?: return QuietSpellResult.NoSenior
+        val onboarding = db.seniorOnboardingDao().getBySeniorId(senior.seniorId) ?: return QuietSpellResult.NoSenior
+        val now = System.currentTimeMillis()
+        if (FuzzyRiskClassifier.isWithinNapWindow(
+                FuzzyRiskClassifier.minuteOfDay(now),
+                onboarding.napTime.takeIf { onboarding.hasNap },
+                onboarding.napDurationMinutes
+            )
+        ) return QuietSpellResult.SuppressedByNap
+
+        val timeBlock = SeedBaselineGenerator.resolveTimeBlock(now, onboarding.wakeTime, onboarding.sleepTime).name.lowercase()
+        val baselineDao = db.baselineDao()
+        val alertDao = db.alertDao()
+        suspend fun above(feature: String): Double? {
+            val b = baselineDao.getBaselineByFeatureAndTimeBlock(senior.seniorId, feature, timeBlock) ?: return null
+            val floor = SeedBaselineGenerator.MIN_MAD_FLOOR[feature] ?: 1.0
+            return b.medianValue + TARGET_Z_SCORE * maxOf(b.madValue, floor) / MedianMad.MODIFIED_Z_SCALE
+        }
+        val still = above("inactivity_duration") ?: return QuietSpellResult.NoBaseline
+        val idle = above("screen_idle_duration") ?: return QuietSpellResult.NoBaseline
+        val movement = baselineDao.getBaselineByFeatureAndTimeBlock(senior.seniorId, "movement_score", timeBlock)?.medianValue ?: 0.0
+
+        val reading = SensorData(
+            seniorId = senior.seniorId,
+            timestamp = now,
+            timeBlock = timeBlock,
+            movementScore = movement,
+            inactivityDuration = still.toLong(),
+            screenIdleDuration = idle.toLong(),
+            screenUnlockCount = 0,
+            isCharging = false,
+            stepCount = 0
+        )
+        val findings = MedianMadDetector.evaluate(
+            senior.seniorId, reading, onboarding, baselineDao, alertDao, blockElapsedSeconds = null
+        )
+        return QuietSpellResult.Done(
+            findings.created,
+            alertDao.getActiveRoutineAlert(senior.seniorId, MedianMadDetector.ROUTINE_TRIGGERS)
+        )
+    }
+
     suspend fun simulateProlongedInactivity(db: SeniorAppDatabase): Result =
         simulate(db, Signal.INACTIVITY)
 

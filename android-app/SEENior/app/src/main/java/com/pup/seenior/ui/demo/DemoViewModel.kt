@@ -35,6 +35,26 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun simulateLowMovement() = simulateSignal(AnomalySimulator.Signal.LOW_MOVEMENT)
 
+    /** Both stillness and the untouched phone in one reading: should give ONE alert. */
+    fun simulateQuietSpell() = launchDemo {
+        when (val r = AnomalySimulator.simulateQuietSpell(db)) {
+            is AnomalySimulator.QuietSpellResult.Done -> {
+                r.created.forEach { AlertResponder.onAlertCreated(getApplication(), db, it) }
+                val open = r.open
+                val joined = open?.let { Regex("\"signal_joined\"").findAll(it.escalationSteps).count() } ?: 0
+                when {
+                    open == null -> "Both signals crossed, but Layer 3 judged them normal for this hour. Logged, nobody notified."
+                    r.created.isEmpty() -> "A routine alert was already open (${open.triggerType}). Both signals joined it: still ONE alert, no new prompt. Joined steps: $joined."
+                    else -> "Both signals crossed in one reading. Alerts created: ${r.created.size} (${r.created.joinToString { it.triggerType }}). " +
+                        "Open alert: ${open.triggerType}, joined steps: $joined."
+                }
+            }
+            AnomalySimulator.QuietSpellResult.NoBaseline -> "No baseline for this time block yet, so there is nothing to compare against."
+            AnomalySimulator.QuietSpellResult.NoSenior -> "No senior profile found on this phone."
+            AnomalySimulator.QuietSpellResult.SuppressedByNap -> "Inside the declared nap window, so detection is suppressed."
+        }
+    }
+
     private fun simulateSignal(signal: AnomalySimulator.Signal) = launchDemo {
         when (val result = AnomalySimulator.simulate(db, signal)) {
             is AnomalySimulator.Result.Triggered -> {
