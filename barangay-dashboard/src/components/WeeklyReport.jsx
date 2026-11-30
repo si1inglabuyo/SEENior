@@ -92,7 +92,7 @@ export default function WeeklyReport({ data, generatedAt, barangay, weekly = tru
           <div><b>GENERATED</b><span>{generatedAt}</span></div>
         </div>
 
-        <Section n={1} title="At a glance">
+        <Section n={1} title="Summary">
           <div className="lh-kpis">
             <div><b>{r.total}</b><span>Escalated alerts</span></div>
             <div><b>{resolved}</b><span>Resolved</span></div>
@@ -185,13 +185,13 @@ export default function WeeklyReport({ data, generatedAt, barangay, weekly = tru
               </table>
             )}
           </Section>
-          <Section n={8} title="Roster snapshot">
+          <Section n={8} title="Senior list">
             <table className="lh-table">
-              <thead><tr><th>Roster</th><th className="n">Seniors</th></tr></thead>
+              <thead><tr><th>Senior list</th><th className="n">Seniors</th></tr></thead>
               <tbody>
                 <tr><td>Registered seniors</td><td className="n">{r.roster.registered}</td></tr>
                 <tr><td>Phone not seen in 24 h</td><td className="n">{r.roster.notSeen24h}</td></tr>
-                <tr><td>Inactive on roster</td><td className="n">{r.roster.inactive}</td></tr>
+                <tr><td>Inactive on the list</td><td className="n">{r.roster.inactive}</td></tr>
               </tbody>
             </table>
           </Section>
