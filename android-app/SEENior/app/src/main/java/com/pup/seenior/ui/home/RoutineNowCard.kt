@@ -49,7 +49,7 @@ import java.util.Locale
 /** Words for the Home card, English and Filipino (formal, as the wellness prompt). */
 object RoutineNowText {
     fun title(fil: Boolean) = if (fil) "Ang aking routine ngayon" else "My routine right now"
-    fun stillFor(fil: Boolean) = if (fil) "Hindi pa kayo gumagalaw nang mga" else "You have been still for about"
+    fun stillFor(fil: Boolean) = if (fil) "Hindi gumagalaw nang mga" else "Without moving for about"
     fun now(fil: Boolean) = if (fil) "Ngayon" else "Now"
     fun usual(fil: Boolean) = if (fil) "karaniwan" else "usual"
     fun askAt(time: String, fil: Boolean) =
@@ -61,6 +61,10 @@ object RoutineNowText {
     fun screenInUse(fil: Boolean) =
         if (fil) "Ang paggamit ng phone ay itinuturing na gising kayo."
         else "Using your phone counts as being awake."
+    /** While the phone is in use: the ask time if nothing at all happens from now on. */
+    fun screenInUseAskAt(time: String, fil: Boolean) =
+        if (fil) "Ang paggamit ng phone ay itinuturing na gising kayo. Kung wala nang anumang galaw o paggamit ng phone, itatanong po ng app kung ligtas at maayos kayo bandang $time."
+        else "Using your phone counts as being awake. If there is no interaction, the app will ask if you are safe and well at about $time."
     fun alreadyAsked(fil: Boolean) =
         if (fil) "Nagtanong na po ang app kung ligtas at maayos kayo."
         else "The app has already asked if you are safe and well."
@@ -185,10 +189,8 @@ fun RoutineNowCard(onSeeWholeDay: () -> Unit, viewModel: RoutineNowViewModel = v
 
 @Composable
 private fun LiveBody(s: RoutineNow.State.Live, fil: Boolean) {
-    // While the phone is in use the detector does not count stillness, so neither does the card:
-    // a number climbing while the senior is plainly awake would only confuse.
-    val showCount = !s.screenInUse || s.alreadyAsked
-    if (showCount) {
+    // Always shown: it counts movement, not phone use; the message below says how phone use counts.
+    run {
         Text(RoutineNowText.stillFor(fil), color = SeniorColors.TextSecondary, fontSize = 15.sp)
         Text(
             SeniorRoutineText.duration(s.stillSeconds, fil),
@@ -200,6 +202,7 @@ private fun LiveBody(s: RoutineNow.State.Live, fil: Boolean) {
     }
     val message = when {
         s.alreadyAsked -> RoutineNowText.alreadyAsked(fil)
+        s.screenInUse && s.askAt != null -> RoutineNowText.screenInUseAskAt(RoutineNowText.clock(s.askAt), fil)
         s.screenInUse -> RoutineNowText.screenInUse(fil)
         s.askAt != null -> RoutineNowText.askAt(RoutineNowText.clock(s.askAt), fil)
         else -> RoutineNowText.notBefore(RoutineNowText.clock(s.blockEnd), fil)
