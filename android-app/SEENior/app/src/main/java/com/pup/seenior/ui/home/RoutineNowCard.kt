@@ -67,6 +67,8 @@ object RoutineNowText {
     fun nap(fil: Boolean) =
         if (fil) "Oras ng pahinga na sinabi ninyo. Hindi po magtatanong ang app ngayon."
         else "Resting time you told us about. The app does not ask now."
+    fun asOf(time: String, fil: Boolean) =
+        if (fil) "Sukat noong $time. Nag-a-update tuwing 5 minuto." else "Measured at $time. Updates every 5 minutes."
     fun seeWholeDay(fil: Boolean) = if (fil) "Tingnan ang buong araw ko ›" else "See my whole day ›"
 
     fun clock(epochMs: Long): String =
@@ -183,13 +185,19 @@ fun RoutineNowCard(onSeeWholeDay: () -> Unit, viewModel: RoutineNowViewModel = v
 
 @Composable
 private fun LiveBody(s: RoutineNow.State.Live, fil: Boolean) {
-    Text(RoutineNowText.stillFor(fil), color = SeniorColors.TextSecondary, fontSize = 15.sp)
-    Text(
-        SeniorRoutineText.duration(s.stillSeconds, fil),
-        color = SeniorColors.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold
-    )
-    StillBar(s, fil)
-    Spacer(Modifier.height(10.dp))
+    // While the phone is in use the detector does not count stillness, so neither does the card:
+    // a number climbing while the senior is plainly awake would only confuse.
+    val showCount = !s.screenInUse || s.alreadyAsked
+    if (showCount) {
+        Text(RoutineNowText.stillFor(fil), color = SeniorColors.TextSecondary, fontSize = 15.sp)
+        Text(
+            SeniorRoutineText.duration(s.stillSeconds, fil),
+            color = SeniorColors.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold
+        )
+        Text(RoutineNowText.asOf(RoutineNowText.clock(s.readingAt), fil), color = SeniorColors.TextSecondary, fontSize = 13.sp)
+        StillBar(s, fil)
+        Spacer(Modifier.height(10.dp))
+    }
     val message = when {
         s.alreadyAsked -> RoutineNowText.alreadyAsked(fil)
         s.screenInUse -> RoutineNowText.screenInUse(fil)

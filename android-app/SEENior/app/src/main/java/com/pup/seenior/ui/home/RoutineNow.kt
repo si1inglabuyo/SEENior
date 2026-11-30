@@ -39,8 +39,13 @@ object RoutineNow {
 
         data class Live(
             val window: SeniorRoutineModel.Window,
-            /** Still this long, clipped the way the detector clips it. */
+            /**
+             * Still this long at the latest reading, clipped the way the detector clips it. Never
+             * extrapolated between readings: the phone cannot know the senior stayed still since.
+             */
             val stillSeconds: Long,
+            /** When that reading was taken, epoch millis. */
+            val readingAt: Long,
             /** The usual (median) stillness for this part of the day. */
             val usualSeconds: Double,
             /** Stillness at which this part of the day's gate is crossed. */
@@ -103,8 +108,8 @@ object RoutineNow {
         val blockEnd = i.now + (window.durationMinutes * 60L -
             SeedBaselineGenerator.secondsSinceBlockStart(i.now, i.wakeTime, i.sleepTime)) * 1000L
 
-        val elapsedNow = (i.now - r.timestamp).coerceAtLeast(0) / 1000.0
-        val stillNow = clip(r.inactivityDuration + elapsedNow, i.now, i).toLong()
+        // The figure the detector itself scored at that reading; it moves only with a new reading.
+        val stillNow = clip(r.inactivityDuration.toDouble(), r.timestamp, i).toLong()
 
         // Step through the coming readings and ask the detector's own question at each.
         var askAt: Long? = null
@@ -134,6 +139,7 @@ object RoutineNow {
         return State.Live(
             window = window,
             stillSeconds = stillNow,
+            readingAt = r.timestamp,
             usualSeconds = still.medianValue,
             limitSeconds = MedianMadDetector.limitSeconds("inactivity_duration", still.medianValue, still.madValue, stillGate),
             askAt = askAt,

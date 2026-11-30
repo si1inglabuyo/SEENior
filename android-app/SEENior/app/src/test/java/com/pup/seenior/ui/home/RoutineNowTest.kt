@@ -132,6 +132,17 @@ class RoutineNowTest {
     }
 
     @Test
+    fun countDoesNotGrowBetweenReadings() {
+        // The senior may have moved since 9:30; only the next reading can say so.
+        val r = reading(at(9, 30), 45 * 60, 45 * 60)
+        val a = RoutineNow.build(inputs(at(9, 31), r)) as RoutineNow.State.Live
+        val b = RoutineNow.build(inputs(at(9, 34), r)) as RoutineNow.State.Live
+        assertEquals(45 * 60L, a.stillSeconds)
+        assertEquals(a.stillSeconds, b.stillSeconds)
+        assertEquals(at(9, 30), b.readingAt)
+    }
+
+    @Test
     fun nightShowsNoCount() {
         assertTrue(RoutineNow.build(inputs(at(3, 0), reading(at(3, 0), 3600, 3600, "night"))) is RoutineNow.State.Night)
     }
