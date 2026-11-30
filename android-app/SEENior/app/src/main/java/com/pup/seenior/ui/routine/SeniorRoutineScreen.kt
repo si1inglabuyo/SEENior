@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -268,6 +270,7 @@ private fun dayLines(day: Figures, usual: Figures, inProgress: Boolean, fil: Boo
 @Composable
 private fun RoutineTabContent(state: SeniorRoutineState) {
     val fil = state.fil
+    var askFor by remember { mutableStateOf<SeniorAsk.Ask?>(null) }
     if (state.usual.isEmpty()) {
         Note(SeniorRoutineText.loading(fil))
         return
@@ -311,10 +314,103 @@ private fun RoutineTabContent(state: SeniorRoutineState) {
                     modifier = Modifier.padding(top = 3.dp)
                 )
                 LineList(usualLines(u.usual, fil))
+                AskBox(u, fil) { askFor = u.ask }
             }
         }
     }
     Note(SeniorRoutineText.legend(fil))
+
+    askFor?.let { a ->
+        (a.still ?: a.idle)?.let { w -> AskSheet(a.block, w, state.livesAlone, fil) { askFor = null } }
+    }
+}
+
+/** When the app asks in one part of the day: amber box with a "?", or the green sleep line. */
+@Composable
+private fun AskBox(u: UsualBlock, fil: Boolean, onWhy: () -> Unit) {
+    val night = u.window.block == "night"
+    val a = u.ask
+    if (!night && a == null) return
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(shape)
+            .background(if (night) TagKind.OK.bg else AmberBg)
+            .border(1.dp, if (night) TagKind.OK.bg else AmberBorder, shape)
+            .then(if (!night) Modifier.clickable(onClick = onWhy) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            if (night || a == null) SeniorAsk.nightLine(fil) else SeniorAsk.line(a, fil),
+            color = if (night) TagKind.OK.fg else TagKind.SOFT.fg,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            modifier = Modifier.weight(1f)
+        )
+        if (!night) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "?",
+                color = TagKind.SOFT.fg,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .border(1.5.dp, TagKind.SOFT.fg, RoundedCornerShape(50))
+                    .width(24.dp)
+                    .padding(vertical = 1.dp)
+            )
+        }
+    }
+}
+
+/** The "?" sheet: the working behind one limit, in plain words. */
+@Composable
+private fun AskSheet(block: String, w: SeniorAsk.Working, livesAlone: Boolean, fil: Boolean, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(SeniorAsk.sheetTitle(w, fil), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(SeniorAsk.sheetIntro(block, fil), fontSize = 15.sp, lineHeight = 20.sp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SeniorColors.GreenLightBg)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    val lines = SeniorAsk.sheetLines(block, w, fil)
+                    lines.forEachIndexed { i, (label, value) ->
+                        val last = i == lines.lastIndex
+                        if (last) HorizontalDivider(color = SeniorColors.GreenBorder)
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                            Text(
+                                label, fontSize = 14.sp, modifier = Modifier.weight(1f),
+                                fontWeight = if (last) FontWeight.Bold else FontWeight.Normal
+                            )
+                            Text(
+                                value, fontSize = 14.sp, textAlign = TextAlign.End, softWrap = false,
+                                fontWeight = if (last) FontWeight.Bold else FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+                if (w.raised) Text(SeniorAsk.sheetRaisedNote(fil), fontSize = 14.sp, lineHeight = 19.sp)
+                Text(SeniorAsk.sheetHowItAsks(livesAlone, fil), fontSize = 15.sp, lineHeight = 20.sp)
+                Text(SeniorAsk.sheetPhoneNote(fil), color = SeniorColors.TextSecondary, fontSize = 14.sp, lineHeight = 19.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(SeniorAsk.sheetButton(fil), color = SeniorColors.Green, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 // ------------------------------------------------------------------ yesterday / today

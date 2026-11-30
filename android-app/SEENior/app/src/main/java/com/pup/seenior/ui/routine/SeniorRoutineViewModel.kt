@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pup.seenior.baseline.SeedBaselineGenerator
 import com.pup.seenior.database.SeniorAppDatabase
+import com.pup.seenior.detection.FalseAlarmTolerance
+import com.pup.seenior.ui.onboarding.OnboardingOptions
 import com.pup.seenior.ui.routine.SeniorRoutineModel.BLOCKS
 import com.pup.seenior.ui.routine.SeniorRoutineModel.DayState
 import com.pup.seenior.ui.routine.SeniorRoutineModel.Figures
@@ -28,7 +30,9 @@ data class UsualBlock(
     val window: SeniorRoutineModel.Window,
     val usual: Figures,
     val learned: Boolean,
-    val times: Times
+    val times: Times,
+    /** When the app asks in this part of the day; null at night. */
+    val ask: SeniorAsk.Ask? = null
 )
 
 /** One part of a particular day (yesterday or today) set beside the usual. */
@@ -56,6 +60,8 @@ data class SeniorRoutineState(
     val today: List<DayBlock> = emptyList(),
     val changes: SeniorRoutineModel.Changes = SeniorRoutineModel.Changes(emptyList(), false),
     val care: List<SeniorRoutineModel.Care> = emptyList(),
+    /** Wording only: who is told when the senior does not answer. Never routes an alert. */
+    val livesAlone: Boolean = false,
     val loaded: Boolean = false
 )
 
@@ -99,12 +105,27 @@ class SeniorRoutineViewModel(application: Application) : AndroidViewModel(applic
         val usualTimes = SeniorRoutineModel.usualTimes(aggregates, todayDate)
         val emptyTimes = Times(null, null)
 
+        // The gate in force per block and signal, from the same Alerts queries the detector reads.
+        val since = FalseAlarmTolerance.windowStart(now)
+        suspend fun gate(trigger: String, block: String) = FalseAlarmTolerance.thresholdFor(
+            db.alertDao().getToleratedDeviationScores(seniorId, trigger, block, since),
+            db.alertDao().getConfirmedAlertCount(seniorId, trigger, block, since)
+        )
+
         val usual = windows.map { w ->
+            val gates = mapOf(
+                "inactivity" to gate("inactivity", w.block),
+                "screen_idle" to gate("screen_idle", w.block)
+            )
             UsualBlock(
                 window = w,
                 usual = SeniorRoutineModel.usual(baseline, w.block),
                 learned = SeniorRoutineModel.isLearned(baseline, w.block),
-                times = usualTimes[w.block] ?: emptyTimes
+                times = usualTimes[w.block] ?: emptyTimes,
+                ask = SeniorAsk.ask(
+                    w.block, baseline, gates,
+                    SeniorAsk.napInWindow(w, onboarding.hasNap, onboarding.napTime)
+                )
             )
         }
 
@@ -170,6 +191,7 @@ class SeniorRoutineViewModel(application: Application) : AndroidViewModel(applic
             today = today,
             changes = changes,
             care = care,
+            livesAlone = senior.livingArrangement == OnboardingOptions.LIVING_ALONE,
             loaded = true
         )
     }
