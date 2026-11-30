@@ -57,7 +57,13 @@ object RoutineNow {
             /** The screen was on in the last 5 minutes: stillness does not count now. */
             val screenInUse: Boolean,
             /** A routine alert is already open, so the app has already asked. */
-            val alreadyAsked: Boolean
+            val alreadyAsked: Boolean,
+            /**
+             * The declared nap, epoch millis start to end, when it falls before the ask time (or
+             * before the part of the day ends). Stillness is not counted during it and starts
+             * again from zero after it, so the card must say so or the time looks wrong.
+             */
+            val napAhead: Pair<Long, Long>? = null
         ) : State
     }
 
@@ -90,6 +96,22 @@ object RoutineNow {
         FuzzyRiskClassifier.minuteOfDay(at), i.napTime.takeIf { i.hasNap }, i.napDurationMinutes
     )
 
+    /** The declared nap that contains [t], as epoch millis start to end. */
+    private fun napWindowAround(t: Long, i: Inputs): Pair<Long, Long>? {
+        val napTime = i.napTime?.takeIf { i.hasNap } ?: return null
+        val minutes = i.napDurationMinutes ?: return null
+        val startMinute = SeedBaselineGenerator.parseToMinuteOfDay(napTime)
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = t }
+        val minuteOfT = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        // How far into the nap t is, so the start lands on the right day even past midnight.
+        val into = ((minuteOfT - startMinute) % 1440 + 1440) % 1440
+        cal.add(java.util.Calendar.MINUTE, -into)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val start = cal.timeInMillis
+        return start to start + minutes * 60_000L
+    }
+
     fun build(i: Inputs): State {
         val block = blockAt(i.now, i)
         val window = SeniorRoutineModel.windows(i.wakeTime, i.sleepTime).firstOrNull { it.block == block }
@@ -113,10 +135,13 @@ object RoutineNow {
 
         // Step through the coming readings and ask the detector's own question at each.
         var askAt: Long? = null
+        var napAhead: Pair<Long, Long>? = null
         var t = r.timestamp + CYCLE_MS
         while (t < blockEnd) {
             if (blockAt(t, i) != block) break
-            if (!inNap(t, i)) {
+            if (inNap(t, i)) {
+                if (napAhead == null) napAhead = napWindowAround(t, i)
+            } else {
                 val since = (t - r.timestamp) / 1000.0
                 val rawIdle = r.screenIdleDuration + since
                 val rest = FuzzyRiskClassifier.restExpectation(FuzzyRiskClassifier.minuteOfDay(t), i.wakeTime, i.sleepTime)
@@ -145,7 +170,8 @@ object RoutineNow {
             askAt = askAt,
             blockEnd = blockEnd,
             screenInUse = r.screenIdleDuration <= com.pup.seenior.detection.ScreenEngagement.WINDOW_SECONDS,
-            alreadyAsked = i.alreadyAsked
+            alreadyAsked = i.alreadyAsked,
+            napAhead = napAhead
         )
     }
 }

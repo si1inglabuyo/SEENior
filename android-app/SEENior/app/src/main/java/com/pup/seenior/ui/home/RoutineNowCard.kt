@@ -73,6 +73,13 @@ object RoutineNowText {
         else "Resting time you told us about. The app does not ask now."
     fun asOf(time: String, fil: Boolean) =
         if (fil) "Sukat noong $time. Nag-a-update tuwing 5 minuto." else "Measured at $time. Updates every 5 minutes."
+    /** A nap comes before the ask time: it is not counted and the count starts again after it. */
+    fun napAhead(start: String, end: String, askAt: String?, fil: Boolean): String = when {
+        askAt != null && fil -> "Hindi po binibilang ang inyong pag-idlip ($start - $end). Pagkatapos nito, magsisimula ulit ang bilang, kaya magtatanong ang app kung ligtas at maayos kayo bandang $askAt."
+        askAt != null -> "Your nap ($start - $end) is not counted. After your nap the count starts again, so the app will ask if you are safe and well at about $askAt."
+        fil -> "Hindi po binibilang ang inyong pag-idlip ($start - $end). Pagkatapos nito, magsisimula ulit ang bilang."
+        else -> "Your nap ($start - $end) is not counted. After your nap the count starts again."
+    }
     fun seeWholeDay(fil: Boolean) = if (fil) "Tingnan ang buong araw ko ›" else "See my whole day ›"
 
     fun clock(epochMs: Long): String =
@@ -200,8 +207,15 @@ private fun LiveBody(s: RoutineNow.State.Live, fil: Boolean) {
         StillBar(s, fil)
         Spacer(Modifier.height(10.dp))
     }
+    val nap = s.napAhead?.let { (start, end) ->
+        val text = RoutineNowText.napAhead(
+            RoutineNowText.clock(start), RoutineNowText.clock(end), s.askAt?.let { RoutineNowText.clock(it) }, fil
+        )
+        if (s.screenInUse) RoutineNowText.screenInUse(fil) + " " + text else text
+    }
     val message = when {
         s.alreadyAsked -> RoutineNowText.alreadyAsked(fil)
+        nap != null -> nap
         s.screenInUse && s.askAt != null -> RoutineNowText.screenInUseAskAt(RoutineNowText.clock(s.askAt), fil)
         s.screenInUse -> RoutineNowText.screenInUse(fil)
         s.askAt != null -> RoutineNowText.askAt(RoutineNowText.clock(s.askAt), fil)

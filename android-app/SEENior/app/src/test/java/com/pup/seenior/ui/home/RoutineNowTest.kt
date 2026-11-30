@@ -45,10 +45,10 @@ class RoutineNowTest {
         screenUnlockCount = 0, isCharging = false, stepCount = 0
     )
 
-    private fun inputs(now: Long, r: SensorData?, nap: Boolean = false, asked: Boolean = false, gates: Map<String, Double> = emptyMap()) =
+    private fun inputs(now: Long, r: SensorData?, nap: Boolean = false, asked: Boolean = false, gates: Map<String, Double> = emptyMap(), napAt: String = "13:00") =
         RoutineNow.Inputs(
             now = now, reading = r, wakeTime = wake, sleepTime = sleep,
-            hasNap = nap, napTime = if (nap) "13:00" else null, napDurationMinutes = if (nap) 60 else null,
+            hasNap = nap, napTime = if (nap) napAt else null, napDurationMinutes = if (nap) 60 else null,
             baseline = baseline, gates = gates, alreadyAsked = asked
         )
 
@@ -87,14 +87,19 @@ class RoutineNowTest {
     )
 
     /** Feeds the detector the same quiet spell, one reading every 5 minutes, and returns when it first asks. */
-    private fun detectorAsksAt(first: SensorData, gateScores: List<Double> = emptyList()): Long? = runBlocking {
+    private fun detectorAsksAt(
+        first: SensorData,
+        gateScores: List<Double> = emptyList(),
+        onboardingFor: SeniorOnboarding = onboarding,
+        block: String = "morning"
+    ): Long? = runBlocking {
         var t = first.timestamp + RoutineNow.CYCLE_MS
         while (t < first.timestamp + 6 * 3600_000L) {
             val since = (t - first.timestamp) / 1000
-            val block = com.pup.seenior.baseline.SeedBaselineGenerator.resolveTimeBlock(t, wake, sleep).name.lowercase()
-            if (block != "morning") return@runBlocking null
-            val r = reading(t, first.inactivityDuration + since, first.screenIdleDuration + since)
-            val found = MedianMadDetector.evaluate(1, r, onboarding, baselineDao, alertDao(gateScores))
+            val now = com.pup.seenior.baseline.SeedBaselineGenerator.resolveTimeBlock(t, wake, sleep).name.lowercase()
+            if (now != block) return@runBlocking null
+            val r = reading(t, first.inactivityDuration + since, first.screenIdleDuration + since, block)
+            val found = MedianMadDetector.evaluate(1, r, onboardingFor, baselineDao, alertDao(gateScores))
             if (found.created.isNotEmpty()) return@runBlocking t
             t += RoutineNow.CYCLE_MS
         }
@@ -129,6 +134,23 @@ class RoutineNowTest {
         val r = reading(at(6, 40), 5 * 3600, 5 * 3600)
         val s = RoutineNow.build(inputs(at(6, 40), r)) as RoutineNow.State.Live
         assertEquals(40 * 60L, s.stillSeconds)
+    }
+
+    @Test
+    fun aNapAheadIsNamedAndTheCountRestartsAfterItAsTheDetectorDoes() {
+        // 1:54 PM, just moved; nap 2:00-3:00 PM. Afternoon limit is about 1 hr 33 min.
+        val r = reading(at(13, 54), 0, 600, "afternoon")
+        val withNap = RoutineNow.build(inputs(at(13, 55), r, nap = true, napAt = "14:00")) as RoutineNow.State.Live
+        val noNap = RoutineNow.build(inputs(at(13, 55), r)) as RoutineNow.State.Live
+        assertEquals(at(14, 0) to at(15, 0), withNap.napAhead)
+        assertNull(noNap.napAhead)
+        // The count starts again at 3:00, so the ask is after 3:00 + the limit, and later than without the nap.
+        assertTrue(withNap.askAt!! >= at(15, 0) + (withNap.limitSeconds * 1000).toLong() - RoutineNow.CYCLE_MS)
+        assertTrue(withNap.askAt!! > noNap.askAt!!)
+        // And the real detector, told about the same nap, asks at the same reading.
+        val napOnboarding = onboarding.copy(hasNap = true, napTime = "14:00", napDurationMinutes = 60)
+        assertEquals(detectorAsksAt(r, onboardingFor = napOnboarding, block = "afternoon"), withNap.askAt)
+        assertTrue(RoutineNowText.napAhead("2:00 PM", "3:00 PM", "4:39 PM", false).startsWith("Your nap (2:00 PM - 3:00 PM) is not counted"))
     }
 
     @Test
