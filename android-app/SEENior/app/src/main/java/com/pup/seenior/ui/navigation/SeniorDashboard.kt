@@ -33,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.pup.seenior.ui.routine.SeniorRoutineScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -302,6 +303,8 @@ private fun RestoreRequiredPermissions(copy: SeniorStrings.Copy) {
 @Composable
 fun SeniorDashboard(onAccountDeleted: () -> Unit) {
     var tab by remember { mutableStateOf(SeniorTab.HOME) }
+    // My routine opened from the Home card; Back returns to Home.
+    var routineOpen by remember { mutableStateOf(false) }
     val homeViewModel: HomeViewModel = viewModel()
     val promptViewModel: WellnessPromptViewModel = viewModel()
 
@@ -348,6 +351,7 @@ fun SeniorDashboard(onAccountDeleted: () -> Unit) {
     // The tab list can shrink under a selected tab as the senior's data loads. Derived, not
     // written back, to avoid recomposition loops. Home is always present.
     val activeTab = if (tab in tabs) tab else SeniorTab.HOME
+    LaunchedEffect(activeTab) { if (activeTab != SeniorTab.HOME) routineOpen = false }
 
     // The phone's back from any other tab goes to Home first; a second back leaves the app as
     // before. A screen inside a tab (Profile pages, alert details) takes the press before this.
@@ -422,7 +426,12 @@ fun SeniorDashboard(onAccountDeleted: () -> Unit) {
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (activeTab) {
-                SeniorTab.HOME -> HomeScreen(homeViewModel)
+                SeniorTab.HOME -> if (routineOpen) {
+                    BackHandler { routineOpen = false }
+                    SeniorRoutineScreen(onBack = { routineOpen = false })
+                } else {
+                    HomeScreen(homeViewModel, onSeeRoutine = { routineOpen = true })
+                }
                 SeniorTab.INVITE -> InviteScreen()
                 SeniorTab.ALERTS -> AlertsScreen(homeViewModel)
                 SeniorTab.CONTACTS -> SeniorContactsScreen(

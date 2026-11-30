@@ -72,7 +72,7 @@ private val WarningAmberBg = Color(0xFFFDF3E7)
  * the whole screen, so that branch is in [com.pup.seenior.ui.navigation.SeniorDashboard].
  */
 @Composable
-fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
+fun HomeScreen(viewModel: HomeViewModel = viewModel(), onSeeRoutine: () -> Unit = {}) {
     val copy = SeniorStrings.forLanguage(viewModel.language)
     Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
       Box(modifier = Modifier.fillMaxSize()) {
@@ -136,6 +136,10 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                 Spacer(Modifier.height(16.dp))
 
                 EmergencyCard(barangay = viewModel.barangay, onSosConfirmed = { viewModel.sendSos() }, copy = copy)
+
+                // When the app would ask, worked out on this phone only. Below SOS, never above it.
+                Spacer(Modifier.height(16.dp))
+                RoutineNowCard(onSeeWholeDay = onSeeRoutine)
 
                 // Research only (absent when SHOW_DEMO_TOOLS is off). In the flow, not floating, so it
                 // can never cover the SOS card.
