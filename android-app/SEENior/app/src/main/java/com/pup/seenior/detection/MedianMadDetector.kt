@@ -11,7 +11,8 @@ import java.util.UUID
 
 object MedianMadDetector {
 
-    private const val MODERATE_THRESHOLD = 2.5
+    /** Layer 1 trigger gate. Public so the family card can show the same limit. */
+    const val MODERATE_THRESHOLD = 2.5
 
     /** Severity order, so [evaluate] can upgrade an open alert but never quietly downgrade one. */
     private val RISK_ORDER = listOf("low", "medium", "high")

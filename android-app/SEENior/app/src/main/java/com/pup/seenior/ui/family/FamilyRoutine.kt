@@ -13,12 +13,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -215,6 +219,8 @@ private fun RoutineBody(rows: List<RoutineRowDto>, timing: RoutineTimingDto?, fi
 
     val summary = RoutineSummary.summarize(rows)
     val parts = FamilyRoutineParts.parts(rows, timing, fil)
+    val nowBlock = RoutineAskWording.currentBlock(timing, java.time.LocalTime.now().let { it.hour * 60 + it.minute })
+    var sheetFor by remember { mutableStateOf<String?>(null) }
 
     GradientCard {
         Text(
@@ -248,6 +254,19 @@ private fun RoutineBody(rows: List<RoutineRowDto>, timing: RoutineTimingDto?, fi
                         p.name, color = FamilyColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
+                    if (p.block == nowBlock) {
+                        Text(
+                            RoutineAskWording.nowBadge(fil),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(FamilyColors.BlueDark)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         FamilyRoutineParts.learnedTag(p.learned, fil),
@@ -296,7 +315,112 @@ private fun RoutineBody(rows: List<RoutineRowDto>, timing: RoutineTimingDto?, fi
                         }
                     }
                 }
+                AskBox(rows, p.block, p.learned, p.block == nowBlock, fil) { sheetFor = p.block }
             }
         }
     }
+    sheetFor?.let { block ->
+        RoutineAskWording.stillWorking(rows, block, learned = true)?.let { w ->
+            AskSheet(block, w, fil) { sheetFor = null }
+        }
+    }
+}
+
+/**
+ * When the app asks, for one part of the day (see [RoutineAskWording]). Orange box with a "?",
+ * outlined for the part of the day the senior is in now; a green line at night; nothing while
+ * the part of the day is still the setup guess.
+ */
+@Composable
+private fun AskBox(
+    rows: List<RoutineRowDto>,
+    block: String,
+    learned: Boolean,
+    isNow: Boolean,
+    fil: Boolean,
+    onWhy: () -> Unit
+) {
+    val night = block == "night"
+    val text = if (night) RoutineAskWording.nightLine(fil) else RoutineAskWording.box(rows, block, learned, fil)
+    text ?: return
+    val canExplain = RoutineAskWording.stillWorking(rows, block, learned) != null
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(shape)
+            .background(if (night) FamilyColors.SafeGreenBg else FamilyColors.OrangeBg)
+            .then(if (isNow && !night) Modifier.border(1.5.dp, FamilyColors.WarningText, shape) else Modifier)
+            .then(if (canExplain) Modifier.clickable(onClick = onWhy) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text,
+            color = if (night) Color(0xFF2E6B2A) else FamilyColors.WarningText,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.weight(1f)
+        )
+        if (canExplain) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "?",
+                color = FamilyColors.WarningText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .border(1.5.dp, FamilyColors.WarningText, RoundedCornerShape(50))
+                    .width(22.dp)
+                    .padding(vertical = 1.dp)
+            )
+        }
+    }
+}
+
+/** The "?" sheet: the working behind one stillness limit, in plain words. */
+@Composable
+private fun AskSheet(block: String, w: RoutineAskWording.Working, fil: Boolean, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(RoutineAskWording.sheetTitle(w, fil), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(RoutineAskWording.sheetIntro(block, fil), fontSize = 14.sp, lineHeight = 19.sp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FamilyColors.BlueLightBg)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    val lines = RoutineAskWording.sheetLines(w, fil)
+                    lines.forEachIndexed { i, (label, value) ->
+                        val last = i == lines.lastIndex
+                        if (last) HorizontalDivider(color = CardBorder)
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                            Text(
+                                label, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                                fontWeight = if (last) FontWeight.Bold else FontWeight.Normal
+                            )
+                            Text(
+                                value, fontSize = 13.sp, textAlign = TextAlign.End,
+                                fontWeight = if (last) FontWeight.Bold else FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+                Text(RoutineAskWording.sheetHowItAsks(fil), fontSize = 14.sp, lineHeight = 19.sp)
+                Text(RoutineAskWording.sheetWhyAbout(fil), color = FamilyColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(RoutineAskWording.sheetButton(fil), color = FamilyColors.BlueDark, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
