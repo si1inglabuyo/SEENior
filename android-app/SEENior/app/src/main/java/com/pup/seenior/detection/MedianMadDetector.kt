@@ -150,58 +150,37 @@ object MedianMadDetector {
             val baseline = baselineDao.getBaselineByFeatureAndTimeBlock(seniorId, featureName, sensorData.timeBlock)
                 ?: continue
 
-            // Deviating the safe way is not an anomaly (see [FEATURE_CONCERN]). Checked before
-            // scoring so such a reading never reaches Layer 3 or the log.
-            val deviatesTowardConcern = when (FEATURE_CONCERN.getValue(featureName)) {
-                Concern.ABOVE_MEDIAN -> currentValue > baseline.medianValue
-                Concern.BELOW_MEDIAN -> currentValue < baseline.medianValue
-            }
-            if (!deviatesTowardConcern) continue
-
-            val madFloor = SeedBaselineGenerator.MIN_MAD_FLOOR[featureName] ?: 1.0
-            val zScore = MedianMad.deviationsScore(currentValue, baseline.medianValue, baseline.madValue, madFloor)
-
-            if (zScore < MODERATE_THRESHOLD) continue
-
             val triggerType = FEATURE_TO_TRIGGER.getValue(featureName)
+            val madFloor = SeedBaselineGenerator.MIN_MAD_FLOOR[featureName] ?: 1.0
+
+            // The whole per-signal decision, shared with the senior's "when the app asks" screens
+            // so they can never disagree with the detector. The tolerance lookup runs only once
+            // the reading clears 2.5, so ordinary polls skip it.
+            val decision = decide(
+                featureName, currentValue, baseline.medianValue, baseline.madValue,
+                sensorData.screenIdleDuration, restExpectation
+            ) {
+                val since = FalseAlarmTolerance.windowStart(sensorData.timestamp)
+                FalseAlarmTolerance.thresholdFor(
+                    alertDao.getToleratedDeviationScores(seniorId, triggerType, sensorData.timeBlock, since),
+                    alertDao.getConfirmedAlertCount(seniorId, triggerType, sensorData.timeBlock, since)
+                )
+            }
+            val zScore = decision.zScore
 
             // What the alert details will say: the reading, the usual and how much the usual
             // varies (the same effective MAD the score was divided by). Stored, never read back.
             val figures = Figures(currentValue, baseline.medianValue, baseline.madValue.coerceAtLeast(madFloor))
 
-            // This block may have earned slack from two or more recent false alarms (see
-            // [FalseAlarmTolerance]). A reading above 2.5 but below the loosened threshold is
-            // logged and nobody is asked. Asked only after the reading clears 2.5, so ordinary
-            // polls skip the lookup. The stored score and Layer 3 are unchanged.
-            val since = FalseAlarmTolerance.windowStart(sensorData.timestamp)
-            val threshold = FalseAlarmTolerance.thresholdFor(
-                alertDao.getToleratedDeviationScores(seniorId, triggerType, sensorData.timeBlock, since),
-                alertDao.getConfirmedAlertCount(seniorId, triggerType, sensorData.timeBlock, since)
-            )
-            if (zScore < threshold) {
-                recordLowRisk(seniorId, triggerType, sensorData, zScore, alertDao, figures)
-                continue
+            when (decision.verdict) {
+                Verdict.SAFE_SIDE, Verdict.BELOW_GATE -> continue
+                Verdict.BELOW_RAISED_GATE, Verdict.SCREEN_IN_USE, Verdict.LOW_RISK -> {
+                    recordLowRisk(seniorId, triggerType, sensorData, zScore, alertDao, figures)
+                    continue
+                }
+                Verdict.ASK -> Unit
             }
-
-            // The screen was on within the last few minutes, so a still phone is not a still
-            // person (see [ScreenEngagement]). Logged, nobody asked. Applies to the two
-            // accelerometer signals only, after the score and the tolerance gate, so the stored
-            // score is the real one.
-            if (ScreenEngagement.excuses(featureName, sensorData.screenIdleDuration)) {
-                recordLowRisk(seniorId, triggerType, sensorData, zScore, alertDao, figures)
-                continue
-            }
-
-            // Layer 3: the classifier decides what the z-score is worth at this hour. The score
-            // is stored unchanged alongside it; they are separate outputs.
-            val risk = FuzzyRiskClassifier.classify(
-                FuzzyRiskClassifier.Inputs(deviationScore = zScore, restExpectation = restExpectation)
-            )
-
-            if (risk == FuzzyRiskClassifier.Risk.LOW) {
-                recordLowRisk(seniorId, triggerType, sensorData, zScore, alertDao, figures)
-                continue
-            }
+            val risk = decision.risk!!
 
             val active = alertDao.getActiveRoutineAlert(seniorId, ROUTINE_TRIGGERS)
             if (active != null) {
@@ -292,6 +271,86 @@ object MedianMadDetector {
                 status = STATUS_LOGGED
             )
         )
+    }
+
+    /** What [decide] concluded about one signal, in the order the checks run. */
+    enum class Verdict {
+        /** Deviates the harmless way (more movement, less stillness): never an anomaly. */
+        SAFE_SIDE,
+        /** Under the 2.5 gate: an ordinary reading. */
+        BELOW_GATE,
+        /** Over 2.5 but under this block's gate, raised after recent false alarms. Logged only. */
+        BELOW_RAISED_GATE,
+        /** A stillness signal while the screen was on in the last 5 minutes. Logged only. */
+        SCREEN_IN_USE,
+        /** Layer 3 judged it not worth asking about at this hour. Logged only. */
+        LOW_RISK,
+        /** Medium or High: the senior is asked. */
+        ASK
+    }
+
+    /** [risk] is set only from Layer 3 on; [gate] is NaN when the reading never reached it. */
+    data class Decision(val verdict: Verdict, val zScore: Double, val gate: Double, val risk: FuzzyRiskClassifier.Risk?)
+
+    /**
+     * Layer 1 and Layer 3 for one signal, with no database: safe side, z-score, 2.5 gate, the
+     * block's tolerance gate, the screen excuse, then the fuzzy risk. [evaluate] uses it for
+     * every reading, and the senior's "when the app asks" screens use it to find the limit, so
+     * the two can never disagree. [gate] is called only once the reading clears 2.5.
+     */
+    inline fun decide(
+        featureName: String,
+        value: Double,
+        median: Double,
+        mad: Double,
+        screenIdleSeconds: Long,
+        restExpectation: Double,
+        gate: () -> Double
+    ): Decision {
+        // Deviating the safe way is not an anomaly (see FEATURE_CONCERN). Checked before
+        // scoring so such a reading never reaches Layer 3 or the log.
+        if (!deviatesTowardConcern(featureName, value, median)) {
+            return Decision(Verdict.SAFE_SIDE, 0.0, Double.NaN, null)
+        }
+        val madFloor = SeedBaselineGenerator.MIN_MAD_FLOOR[featureName] ?: 1.0
+        val z = MedianMad.deviationsScore(value, median, mad, madFloor)
+        if (z < MODERATE_THRESHOLD) return Decision(Verdict.BELOW_GATE, z, Double.NaN, null)
+
+        // This block may have earned slack from two or more recent false alarms (see
+        // [FalseAlarmTolerance]). The stored score and Layer 3 are unchanged.
+        val threshold = gate()
+        if (z < threshold) return Decision(Verdict.BELOW_RAISED_GATE, z, threshold, null)
+
+        // The screen was on within the last few minutes, so a still phone is not a still
+        // person (see [ScreenEngagement]). After the score and the gate, so the stored score is
+        // the real one.
+        if (ScreenEngagement.excuses(featureName, screenIdleSeconds)) {
+            return Decision(Verdict.SCREEN_IN_USE, z, threshold, null)
+        }
+
+        // Layer 3: the classifier decides what the z-score is worth at this hour.
+        val risk = FuzzyRiskClassifier.classify(
+            FuzzyRiskClassifier.Inputs(deviationScore = z, restExpectation = restExpectation)
+        )
+        return if (risk == FuzzyRiskClassifier.Risk.LOW) Decision(Verdict.LOW_RISK, z, threshold, risk)
+        else Decision(Verdict.ASK, z, threshold, risk)
+    }
+
+    /** True when [value] sits on the side of [median] worth acting on for [featureName]. */
+    fun deviatesTowardConcern(featureName: String, value: Double, median: Double): Boolean =
+        when (FEATURE_CONCERN.getValue(featureName)) {
+            Concern.ABOVE_MEDIAN -> value > median
+            Concern.BELOW_MEDIAN -> value < median
+        }
+
+    /**
+     * The smallest reading of a seconds signal (inactivity or screen idle) that clears [gate]:
+     * median + gate / 0.6745 x max(MAD, floor). What the senior's screens show as "the app asks
+     * after"; the fuzzy step near waking and bedtime can still keep it quiet.
+     */
+    fun limitSeconds(featureName: String, median: Double, mad: Double, gate: Double = MODERATE_THRESHOLD): Double {
+        val madFloor = SeedBaselineGenerator.MIN_MAD_FLOOR[featureName] ?: 1.0
+        return median + gate / MedianMad.MODIFIED_Z_SCALE * mad.coerceAtLeast(madFloor)
     }
 
     /** Whether [triggerType] has already joined the alert whose timeline is [steps]. */
