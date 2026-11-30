@@ -13,6 +13,7 @@ import com.pup.seenior.network.dto.RecordOutcomeRequest
 import com.pup.seenior.network.dto.UpdateLocationRequest
 import com.pup.seenior.network.dto.UpdateOutcomeRequest
 import com.pup.seenior.network.dto.UpdateSeverityRequest
+import com.pup.seenior.database.dao.AlertDao
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -493,6 +494,26 @@ object AlertEscalator {
             .lastOrNull { it.optString("step") == STEP_DELIVERED }
             ?.optString("at")
             ?.toLongOrNull()
+    }
+
+    /**
+     * Appends one step to a stored alert under the escalation lock, re-reading it first so a
+     * step the chain wrote meanwhile is kept. Skipped when [alreadyThere] says the current
+     * timeline has it. Used by the detector when another routine signal joins an open alert.
+     */
+    suspend fun appendStepLocked(
+        alertDao: AlertDao,
+        alertId: Int,
+        step: String,
+        at: Long,
+        extra: Map<String, String> = emptyMap(),
+        alreadyThere: (String) -> Boolean = { false }
+    ) {
+        escalateLock.withLock {
+            val current = alertDao.getById(alertId) ?: return@withLock
+            if (alreadyThere(current.escalationSteps)) return@withLock
+            alertDao.updateEscalationSteps(alertId, appendStep(current.escalationSteps, step, at, extra))
+        }
     }
 
     /**

@@ -202,15 +202,12 @@ object MedianMadDetector {
                         upgraded += active.alertId
                     }
                     if (!hasJoined(active.escalationSteps, triggerType)) {
-                        alertDao.updateEscalationSteps(
-                            active.alertId,
-                            AlertEscalator.appendStep(
-                                active.escalationSteps,
-                                STEP_SIGNAL_JOINED,
-                                sensorData.timestamp,
-                                mapOf("trigger" to triggerType, "risk" to risk.stored)
-                            )
-                        )
+                        // Re-read under the escalation lock, so a family or barangay step written
+                        // at the same moment is never overwritten by this older copy.
+                        AlertEscalator.appendStepLocked(
+                            alertDao, active.alertId, STEP_SIGNAL_JOINED, sensorData.timestamp,
+                            mapOf("trigger" to triggerType, "risk" to risk.stored)
+                        ) { hasJoined(it, triggerType) }
                     }
                 }
                 continue

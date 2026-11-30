@@ -61,6 +61,7 @@ class RoutineAlertMergeTest {
             "getToleratedDeviationScores" -> emptyList<Double>()
             "getConfirmedAlertCount" -> 0
             "getRecentLoggedAlert" -> null
+            "getById" -> t.rows.firstOrNull { it.alertId == args[0] }
             "getActiveAlert" -> t.openOf(listOf(args[1]))
             "getActiveRoutineAlert" -> t.openOf(args[1] as List<*>)
             "updateSeverity" -> t.set(args[0]) { it.copy(riskLevel = args[1] as String, deviationScore = args[2] as Double) }
