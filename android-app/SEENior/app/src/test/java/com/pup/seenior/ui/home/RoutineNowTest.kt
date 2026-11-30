@@ -176,6 +176,15 @@ class RoutineNowTest {
     }
 
     @Test
+    fun aMovementStampedJustAfterTheCardsClockIsZeroNotTheLastReading() {
+        // The old reading says 32 min; a touch stamped 300 ms "in the future" must show 0, not 32 min.
+        val r = reading(at(9, 30), 32 * 60, 32 * 60)
+        val s = RoutineNow.build(inputs(at(9, 33), r).copy(liveLastMovementAt = at(9, 33) + 300)) as RoutineNow.State.Live
+        assertTrue(s.live)
+        assertEquals(0L, s.stillSeconds)
+    }
+
+    @Test
     fun countDoesNotGrowBetweenReadings() {
         // The senior may have moved since 9:30; only the next reading can say so.
         val r = reading(at(9, 30), 45 * 60, 45 * 60)

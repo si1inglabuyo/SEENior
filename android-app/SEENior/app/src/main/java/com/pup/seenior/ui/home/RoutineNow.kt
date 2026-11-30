@@ -139,7 +139,9 @@ object RoutineNow {
             SeedBaselineGenerator.secondsSinceBlockStart(i.now, i.wakeTime, i.sleepTime)) * 1000L
 
         // The figure the detector itself scored at that reading; it moves only with a new reading.
-        val live = i.liveLastMovementAt?.takeIf { it in 1..i.now }
+        // A movement or touch stamped a moment after this card's clock is "now", never a reason
+        // to fall back to the last reading (that made the timer flick between 0 and 32 min).
+        val live = i.liveLastMovementAt?.takeIf { it > 0 }?.let { minOf(it, i.now) }
         val stillNow = if (live != null) {
             clip((i.now - live) / 1000.0, i.now, i).toLong()
         } else {

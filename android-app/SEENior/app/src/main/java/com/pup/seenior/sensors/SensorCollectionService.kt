@@ -68,14 +68,6 @@ class SensorCollectionService : Service(), SensorEventListener
     private var movementSampleCount = 0
     private var lastSignificantMovementAt = System.currentTimeMillis()
 
-    /**
-     * The screen is on and unlocked: someone is using the phone (decided 2026-11-30). While it
-     * is, the stillness count is held at zero, even when the phone lies flat on a table and is
-     * only scrolled or tapped, which the accelerometer cannot see. Counting starts again when the
-     * screen goes off. Set by the screen broadcasts and re-checked at every reading, since this
-     * ROM sometimes drops them. Guarded by [stateLock].
-     */
-    private var screenInUse = false
     private var latestStepCount = 0
 
     /**
@@ -138,12 +130,8 @@ class SensorCollectionService : Service(), SensorEventListener
                 Log.i(TAG_SCREEN, "screen broadcast: " + intent.action)
                 when (intent.action) {
                     // Only the first SCREEN_OFF starts the clock; a repeat would restart it.
-                    Intent.ACTION_SCREEN_OFF -> {
+                    Intent.ACTION_SCREEN_OFF ->
                         if (screenOffSince == null) screenOffSince = System.currentTimeMillis()
-                        // Use ends here: the stillness count starts from the moment the screen went off.
-                        if (screenInUse) endStillnessForPhoneUse()
-                        screenInUse = false
-                    }
                     Intent.ACTION_SCREEN_ON -> {
                         screenOffSince = null
                         // No lock screen means no ACTION_USER_PRESENT, so the screen coming on is
@@ -154,14 +142,12 @@ class SensorCollectionService : Service(), SensorEventListener
                         val keyguardUp = keyguardManager.isKeyguardLocked
                         Log.i(TAG_SCREEN, "screen on, keyguardLocked=" + keyguardUp)
                         if (!keyguardUp) {
-                            screenInUse = true
                             endStillnessForPhoneUse()
                             clearAlertsOnPhoneUse(SCREEN_ON_MIN_ALERT_AGE_MS)
                         }
                     }
                     Intent.ACTION_USER_PRESENT -> {
                         screenUnlockCount++
-                        screenInUse = true
                         endStillnessForPhoneUse()
                         clearAlertsOnPhoneUse()
                     }
@@ -172,7 +158,9 @@ class SensorCollectionService : Service(), SensorEventListener
 
     /**
      * Using the phone ends a stillness streak, as moving it does (decided 2026-11-30): an unlock,
-     * and every moment the screen stays on and unlocked after it ([screenInUse]). Someone
+     * and a touch inside SEENior ([noteTouch]). A screen that is merely on, untouched, does not:
+     * the count keeps going. Touches in other apps cannot be seen without the Accessibility
+     * permission, which would let the app read the screen, so they are not counted. Someone
      * who unlocks the phone is awake, and the Home card's live timer must agree with the detector.
      * The next reading's `inactivity_duration` then counts from the unlock. Caller holds [stateLock].
      */
@@ -249,6 +237,7 @@ class SensorCollectionService : Service(), SensorEventListener
             return
         }
         isRunning = true
+        instance = this
         liveLastMovementAt = lastSignificantMovementAt
 
         // The service can start with the screen already off (boot, or a restart in a pocket),
@@ -257,7 +246,6 @@ class SensorCollectionService : Service(), SensorEventListener
         keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         screenOffSince = if (powerManager.isInteractive) null else System.currentTimeMillis()
         keyguardUpAtLastSample = keyguardManager.isKeyguardLocked
-        screenInUse = powerManager.isInteractive && !keyguardManager.isKeyguardLocked
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -418,6 +406,7 @@ class SensorCollectionService : Service(), SensorEventListener
     override fun onDestroy() {
         // Cleared first, so nothing can read a stale `true` while the service tears down.
         isRunning = false
+        instance = null
         liveLastMovementAt = 0L
         if (!startedUp) {
             // onCreate stopped early, so there is nothing to unregister.
@@ -473,7 +462,6 @@ class SensorCollectionService : Service(), SensorEventListener
         synchronized(stateLock) {
             movementSampleSum += deviation
             movementSampleCount++
-            if (screenInUse) endStillnessForPhoneUse()
             if (deviation > MOVEMENT_THRESHOLD) {
                 lastSignificantMovementAt = wallClockOf(eventNanos)
                 liveLastMovementAt = lastSignificantMovementAt
@@ -541,9 +529,6 @@ class SensorCollectionService : Service(), SensorEventListener
         // sometimes stops delivering (one run logged 55 rows of idle = 0). The receiver stays,
         // since it is exact when it fires.
         val interactive = powerManager.isInteractive
-        val inUse = interactive && !keyguardManager.isKeyguardLocked
-        if (inUse) endStillnessForPhoneUse() else if (screenInUse) endStillnessForPhoneUse()
-        screenInUse = inUse
         if (interactive) {
             screenOffSince = null
         } else if (screenOffSince == null) {
@@ -754,6 +739,23 @@ class SensorCollectionService : Service(), SensorEventListener
 
         /** Keeps the Layer 1 movement signals sampling at their original 5 Hz. */
         private const val MOVEMENT_SAMPLE_INTERVAL_NANOS = 200_000_000L
+
+        @Volatile
+        private var instance: SensorCollectionService? = null
+        @Volatile
+        private var lastTouchNotedAt = 0L
+
+        /**
+         * A touch or scroll inside SEENior, reported by [com.pup.seenior.MainActivity]. Ends the
+         * stillness streak like moving the phone does; at most once a second, since a scroll
+         * delivers many events.
+         */
+        fun noteTouch() {
+            val now = System.currentTimeMillis()
+            if (now - lastTouchNotedAt < 1_000) return
+            lastTouchNotedAt = now
+            instance?.let { s -> synchronized(s.stateLock) { s.endStillnessForPhoneUse() } }
+        }
 
         /** Whether this service is alive in the current process; read by [com.pup.seenior.sensors.MonitoringWatchdogJobService]. */
         @Volatile
