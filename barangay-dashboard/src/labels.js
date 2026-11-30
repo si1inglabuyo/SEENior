@@ -57,6 +57,9 @@ export const STEP_LABEL = {
   acknowledged_barangay: 'Responder Is Attending',
   resolved_barangay: 'Closed by Responder',
   false_positive_barangay: 'Marked a False Alert by Responder',
+  // Added by the researchers after the pilot (2026-11-30) to alerts the responder closed as
+  // resolved where the senior was safe; the responder's own step stays above it.
+  reclassified_false_alarm: 'Reclassified as a False Alert by the Researchers',
 }
 
 // `escalated_barangay_auto` is one step code covering three different reasons the server's
