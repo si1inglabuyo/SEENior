@@ -199,7 +199,7 @@ class SensorCollectionService : Service(), SensorEventListener
             // Use the current time, not wallClockOf(event.timestamp): that helper corrects for
             // batching delay on accelerometer samples, and a wake-up trigger has none.
             val movedAt = System.currentTimeMillis()
-            synchronized(stateLock) { lastSignificantMovementAt = movedAt }
+            synchronized(stateLock) { lastSignificantMovementAt = movedAt; liveLastMovementAt = movedAt }
             // Read with: adb logcat -s SensorWake
             Log.i(TAG_WAKE, "significant motion — inactivity clock reset")
 
@@ -216,6 +216,7 @@ class SensorCollectionService : Service(), SensorEventListener
             return
         }
         isRunning = true
+        liveLastMovementAt = lastSignificantMovementAt
 
         // The service can start with the screen already off (boot, or a restart in a pocket),
         // so the idle clock has to be started here.
@@ -383,6 +384,7 @@ class SensorCollectionService : Service(), SensorEventListener
     override fun onDestroy() {
         // Cleared first, so nothing can read a stale `true` while the service tears down.
         isRunning = false
+        liveLastMovementAt = 0L
         if (!startedUp) {
             // onCreate stopped early, so there is nothing to unregister.
             super.onDestroy()
@@ -437,7 +439,10 @@ class SensorCollectionService : Service(), SensorEventListener
         synchronized(stateLock) {
             movementSampleSum += deviation
             movementSampleCount++
-            if (deviation > MOVEMENT_THRESHOLD) lastSignificantMovementAt = wallClockOf(eventNanos)
+            if (deviation > MOVEMENT_THRESHOLD) {
+                lastSignificantMovementAt = wallClockOf(eventNanos)
+                liveLastMovementAt = lastSignificantMovementAt
+            }
         }
     }
 
@@ -715,6 +720,15 @@ class SensorCollectionService : Service(), SensorEventListener
         /** Whether this service is alive in the current process; read by [com.pup.seenior.sensors.MonitoringWatchdogJobService]. */
         @Volatile
         var isRunning: Boolean = false
+            private set
+
+        /**
+         * When the accelerometer last saw real movement, epoch millis; 0 while the service is not
+         * running. The same moment the 5-minute readings measure from, shared so the Home card
+         * can count up live between readings. Read-only outside this service; never stored.
+         */
+        @Volatile
+        var liveLastMovementAt: Long = 0L
             private set
 
         /** Log tag for the server-woken sampling path, which has no screen to report to. */

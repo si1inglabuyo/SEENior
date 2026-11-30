@@ -36,6 +36,12 @@ import com.pup.seenior.database.SeniorAppDatabase
 import com.pup.seenior.detection.FalseAlarmTolerance
 import com.pup.seenior.detection.MedianMadDetector
 import com.pup.seenior.ui.routine.SeniorAsk
+import com.pup.seenior.ui.routine.SeniorAskSheet
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.style.TextAlign
 import com.pup.seenior.ui.routine.SeniorRoutineText
 import com.pup.seenior.ui.theme.SeniorColors
 import com.pup.seenior.ui.wellness.WellnessMessages
@@ -80,6 +86,17 @@ object RoutineNowText {
         fil -> "Hindi po binibilang ang inyong pag-idlip ($start - $end). Pagkatapos nito, magsisimula ulit ang bilang."
         else -> "Your nap ($start - $end) is not counted. After your nap the count starts again."
     }
+    fun liveNote(fil: Boolean) =
+        if (fil) "Live · Bumabalik sa 0 kapag gumalaw kayo. Sinusuri ng app tuwing 5 minuto."
+        else "Live · Goes back to 0 when you move. The app checks every 5 minutes."
+
+    /** "12:45" under an hour, "1:02:45" from an hour: a clock that visibly counts up. */
+    fun ticking(seconds: Long): String {
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
     fun seeWholeDay(fil: Boolean) = if (fil) "Tingnan ang buong araw ko ›" else "See my whole day ›"
 
     fun clock(epochMs: Long): String =
@@ -89,20 +106,26 @@ object RoutineNowText {
 class RoutineNowViewModel(application: Application) : AndroidViewModel(application) {
     private val db = SeniorAppDatabase.getInstance(application)
 
-    var state by mutableStateOf<RoutineNow.State>(RoutineNow.State.Hidden)
+    /** Everything the card needs except the clock, re-read from the database once a minute. */
+    var inputs by mutableStateOf<RoutineNow.Inputs?>(null)
         private set
     var fil by mutableStateOf(false)
+        private set
+    /** The working for this part of the day's stillness limit, for the "?" sheet; null at night. */
+    var working by mutableStateOf<SeniorAsk.Working?>(null)
+        private set
+    var livesAlone by mutableStateOf(false)
         private set
 
     fun refresh() {
         viewModelScope.launch {
-            state = try { build() } catch (e: Exception) { RoutineNow.State.Hidden }
+            inputs = try { load() } catch (e: Exception) { null }
         }
     }
 
-    private suspend fun build(): RoutineNow.State {
-        val senior = db.seniorDao().getOnboardedSenior() ?: return RoutineNow.State.Hidden
-        val onboarding = db.seniorOnboardingDao().getBySeniorId(senior.seniorId) ?: return RoutineNow.State.Hidden
+    private suspend fun load(): RoutineNow.Inputs? {
+        val senior = db.seniorDao().getOnboardedSenior() ?: return null
+        val onboarding = db.seniorOnboardingDao().getBySeniorId(senior.seniorId) ?: return null
         fil = onboarding.languagePreference == WellnessMessages.FILIPINO
         val now = System.currentTimeMillis()
         val reading = db.sensorDataDao().getLatest(senior.seniorId)
@@ -114,8 +137,11 @@ class RoutineNowViewModel(application: Application) : AndroidViewModel(applicati
             db.alertDao().getConfirmedAlertCount(senior.seniorId, trigger, block, since)
         )
         val alreadyAsked = db.alertDao().getActiveRoutineAlert(senior.seniorId, MedianMadDetector.ROUTINE_TRIGGERS) != null
-        return RoutineNow.build(
-            RoutineNow.Inputs(
+        val baseline = db.baselineDao().getAllBySeniorOnce(senior.seniorId)
+        val gates = mapOf("inactivity" to gate("inactivity"), "screen_idle" to gate("screen_idle"))
+        livesAlone = senior.livingArrangement == com.pup.seenior.ui.onboarding.OnboardingOptions.LIVING_ALONE
+        working = SeniorAsk.ask(block, baseline, gates, napHere = false)?.let { it.still ?: it.idle }
+        return RoutineNow.Inputs(
                 now = now,
                 reading = reading,
                 wakeTime = onboarding.wakeTime,
@@ -123,11 +149,10 @@ class RoutineNowViewModel(application: Application) : AndroidViewModel(applicati
                 hasNap = onboarding.hasNap,
                 napTime = onboarding.napTime,
                 napDurationMinutes = onboarding.napDurationMinutes,
-                baseline = db.baselineDao().getAllBySeniorOnce(senior.seniorId),
-                gates = mapOf("inactivity" to gate("inactivity"), "screen_idle" to gate("screen_idle")),
+                baseline = baseline,
+                gates = gates,
                 alreadyAsked = alreadyAsked
             )
-        )
     }
 }
 
@@ -147,7 +172,18 @@ fun RoutineNowCard(onSeeWholeDay: () -> Unit, viewModel: RoutineNowViewModel = v
             delay(60_000)
         }
     }
-    val state = viewModel.state
+    // The live count: the clock and the service's last-movement time, every second.
+    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            tick = System.currentTimeMillis()
+        }
+    }
+    val base = viewModel.inputs ?: return
+    val liveMovement = com.pup.seenior.sensors.SensorCollectionService.liveLastMovementAt
+        .takeIf { com.pup.seenior.sensors.SensorCollectionService.isRunning && it > 0 }
+    val state = remember(base, tick) { RoutineNow.build(base.copy(now = tick, liveLastMovementAt = liveMovement)) }
     if (state is RoutineNow.State.Hidden) return
     val fil = viewModel.fil
 
@@ -166,7 +202,32 @@ fun RoutineNowCard(onSeeWholeDay: () -> Unit, viewModel: RoutineNowViewModel = v
             .border(1.5.dp, SeniorColors.GreenBorder, RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Text(RoutineNowText.title(fil), color = SeniorColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        var showWhy by remember { mutableStateOf(false) }
+        val w = viewModel.working
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                RoutineNowText.title(fil), color = SeniorColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            if (w != null) {
+                Text(
+                    "?",
+                    color = SeniorColors.Green,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, SeniorColors.Green, CircleShape)
+                        .clickable { showWhy = true }
+                        .wrapContentHeight(Alignment.CenterVertically)
+                )
+            }
+        }
+        if (showWhy && w != null) {
+            SeniorAskSheet(window.block, w, viewModel.livesAlone, fil) { showWhy = false }
+        }
         Text(
             "${SeniorRoutineText.blockName(window.block, fil)} · ${SeniorRoutineText.hours(window)}",
             color = SeniorColors.Green, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
@@ -200,10 +261,13 @@ private fun LiveBody(s: RoutineNow.State.Live, fil: Boolean) {
     run {
         Text(RoutineNowText.stillFor(fil), color = SeniorColors.TextSecondary, fontSize = 15.sp)
         Text(
-            SeniorRoutineText.duration(s.stillSeconds, fil),
+            if (s.live) RoutineNowText.ticking(s.stillSeconds) else SeniorRoutineText.duration(s.stillSeconds, fil),
             color = SeniorColors.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold
         )
-        Text(RoutineNowText.asOf(RoutineNowText.clock(s.readingAt), fil), color = SeniorColors.TextSecondary, fontSize = 13.sp)
+        Text(
+            if (s.live) RoutineNowText.liveNote(fil) else RoutineNowText.asOf(RoutineNowText.clock(s.readingAt), fil),
+            color = SeniorColors.TextSecondary, fontSize = 13.sp
+        )
         StillBar(s, fil)
         Spacer(Modifier.height(10.dp))
     }

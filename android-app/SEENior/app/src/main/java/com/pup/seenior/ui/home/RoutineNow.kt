@@ -46,6 +46,8 @@ object RoutineNow {
             val stillSeconds: Long,
             /** When that reading was taken, epoch millis. */
             val readingAt: Long,
+            /** The count is live from the service, not the reading's figure. */
+            val live: Boolean = false,
             /** The usual (median) stillness for this part of the day. */
             val usualSeconds: Double,
             /** Stillness at which this part of the day's gate is crossed. */
@@ -78,7 +80,13 @@ object RoutineNow {
         val baseline: List<Baseline>,
         /** Gate in force for the current block, by trigger type; missing means 2.5. */
         val gates: Map<String, Double>,
-        val alreadyAsked: Boolean
+        val alreadyAsked: Boolean,
+        /**
+         * The service's live last-movement time, or null when it is not running. When present
+         * the count is live (now minus it) instead of the latest reading's figure, and the
+         * look-ahead assumes stillness from that moment.
+         */
+        val liveLastMovementAt: Long? = null
     )
 
     /** The detector's clip: no more than the time since the block began, or since the nap ended. */
@@ -131,7 +139,12 @@ object RoutineNow {
             SeedBaselineGenerator.secondsSinceBlockStart(i.now, i.wakeTime, i.sleepTime)) * 1000L
 
         // The figure the detector itself scored at that reading; it moves only with a new reading.
-        val stillNow = clip(r.inactivityDuration.toDouble(), r.timestamp, i).toLong()
+        val live = i.liveLastMovementAt?.takeIf { it in 1..i.now }
+        val stillNow = if (live != null) {
+            clip((i.now - live) / 1000.0, i.now, i).toLong()
+        } else {
+            clip(r.inactivityDuration.toDouble(), r.timestamp, i).toLong()
+        }
 
         // Step through the coming readings and ask the detector's own question at each.
         var askAt: Long? = null
@@ -146,7 +159,8 @@ object RoutineNow {
                 val rawIdle = r.screenIdleDuration + since
                 val rest = FuzzyRiskClassifier.restExpectation(FuzzyRiskClassifier.minuteOfDay(t), i.wakeTime, i.sleepTime)
                 val stillAsks = MedianMadDetector.decide(
-                    "inactivity_duration", clip(r.inactivityDuration + since, t, i),
+                    "inactivity_duration",
+                    clip(if (live != null) (t - live) / 1000.0 else r.inactivityDuration + since, t, i),
                     still.medianValue, still.madValue, rawIdle.toLong(), rest
                 ) { stillGate }.verdict == Verdict.ASK
                 val idleAsks = idle != null && MedianMadDetector.decide(
@@ -165,6 +179,7 @@ object RoutineNow {
             window = window,
             stillSeconds = stillNow,
             readingAt = r.timestamp,
+            live = live != null,
             usualSeconds = still.medianValue,
             limitSeconds = MedianMadDetector.limitSeconds("inactivity_duration", still.medianValue, still.madValue, stillGate),
             askAt = askAt,

@@ -154,6 +154,28 @@ class RoutineNowTest {
     }
 
     @Test
+    fun liveCountTicksFromTheLastMovementAndResetsWhenMoving() {
+        val r = reading(at(9, 30), 45 * 60, 45 * 60)
+        // Last real movement at 8:45; at 9:33:10 that is 48 min 10 s, between readings.
+        val live = at(8, 45)
+        val s = RoutineNow.build(inputs(at(9, 33) + 10_000, r).copy(liveLastMovementAt = live)) as RoutineNow.State.Live
+        assertTrue(s.live)
+        assertEquals(48 * 60L + 10, s.stillSeconds)
+        // Same quiet spell, so the same ask reading as from the 9:30 reading alone.
+        val fromReading = RoutineNow.build(inputs(at(9, 33), r)) as RoutineNow.State.Live
+        assertEquals(fromReading.askAt, s.askAt)
+        // Moved at 9:33 with the phone used 10 min ago, so stillness decides: the count goes back
+        // to 0 and the ask moves later. (Moving does not reset the untouched-phone signal.)
+        val r2 = reading(at(9, 30), 45 * 60, 10 * 60)
+        val before = RoutineNow.build(inputs(at(9, 33), r2).copy(liveLastMovementAt = live)) as RoutineNow.State.Live
+        val moved = RoutineNow.build(inputs(at(9, 33) + 5_000, r2).copy(liveLastMovementAt = at(9, 33))) as RoutineNow.State.Live
+        assertEquals(5L, moved.stillSeconds)
+        assertTrue(moved.askAt!! > before.askAt!!)
+        assertEquals("48:10", RoutineNowText.ticking(48 * 60L + 10))
+        assertEquals("1:02:05", RoutineNowText.ticking(3725))
+    }
+
+    @Test
     fun countDoesNotGrowBetweenReadings() {
         // The senior may have moved since 9:30; only the next reading can say so.
         val r = reading(at(9, 30), 45 * 60, 45 * 60)
