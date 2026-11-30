@@ -47,6 +47,7 @@ data class DayBlock(
 data class SeniorRoutineState(
     val fil: Boolean = false,
     val days: Int = 0,
+    val fullyLearned: Boolean = false,
     val usual: List<UsualBlock> = emptyList(),
     val yesterdayDate: LocalDate? = null,
     /** Null when no finished day is stored yet. */
@@ -161,6 +162,7 @@ class SeniorRoutineViewModel(application: Application) : AndroidViewModel(applic
         return SeniorRoutineState(
             fil = fil,
             days = SeniorRoutineModel.learnedDays(baseline),
+            fullyLearned = SeniorRoutineModel.fullyLearned(baseline),
             usual = usual,
             yesterdayDate = yesterdayDate,
             yesterday = yesterday,

@@ -31,6 +31,21 @@ class SeniorRoutineModelTest {
         timeBlock = block, deviationScore = z, status = status, triggeredAt = millis(date)
     )
 
+    // ------------------------------------------------------------------ learned banner
+
+    @Test fun `fully learned once no cell is seed, even with thin days left out`() {
+        // Violeta's case: 14 days lived, but only 11 well-recorded days in her best block.
+        val rows = listOf(baseline("night", "step_count", 10.0, samples = 11), baseline("morning", "step_count", 900.0, samples = 8))
+        assertTrue(SeniorRoutineModel.fullyLearned(rows))
+        assertEquals(11, SeniorRoutineModel.learnedDays(rows))
+    }
+
+    @Test fun `not fully learned while any cell is still seed`() {
+        val rows = listOf(baseline("night", "step_count", 10.0, samples = 11), baseline("morning", "step_count", 900.0, seed = true, samples = 5))
+        assertFalse(SeniorRoutineModel.fullyLearned(rows))
+        assertFalse(SeniorRoutineModel.fullyLearned(emptyList()))
+    }
+
     // ------------------------------------------------------------------ verdict
 
     private val usual = Figures(steps = 1000, unlocks = 8, stillSeconds = 1800, idleSeconds = 6000)

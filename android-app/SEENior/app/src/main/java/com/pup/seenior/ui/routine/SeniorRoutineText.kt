@@ -62,6 +62,13 @@ object SeniorRoutineText {
         if (fil) "Mas maingat ang mga alerto hanggang araw 14."
         else "Alerts stay extra careful until day 14."
     fun learned(fil: Boolean) = if (fil) "Natutunan" else "Learned"
+    /** Same words as the family card's "learned" line, so both apps say the same thing. */
+    fun learnedAll(fil: Boolean) =
+        if (fil) "Natutunan mula sa nakaraang 14 na araw" else "Learned from the last 14 days"
+    /** [days] = the most well-recorded days in any part of the day; thin days are left out. */
+    fun learnedDetail(days: Int, fil: Boolean) =
+        if (fil) "$days sa 14 na araw ang may sapat na sukat ng phone. Hindi binibilang ang ibang araw."
+        else "$days of the 14 days had enough phone readings. The other days are left out."
     fun setupAnswer(fil: Boolean) = if (fil) "Sagot sa setup" else "Setup answer"
     fun legend(fil: Boolean) =
         if (fil) "Natutunan = mula sa inyong mga araw. Sagot sa setup = hula pa mula sa inyong mga sagot."

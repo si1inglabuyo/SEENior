@@ -85,6 +85,13 @@ object SeniorRoutineModel {
         return mine.isNotEmpty() && mine.none { it.isSeed && it.sampleCount < RoutineSummary.MIN_LEARNED_DAYS }
     }
 
+    /**
+     * The whole fingerprint has left the setup answers: no seed cell is left. The same rule as the
+     * family card (`RoutineSummary.fullyLearned`), so both apps say "learned" on the same day. It
+     * follows days lived through (14), not [learnedDays], which counts only well-recorded days.
+     */
+    fun fullyLearned(rows: List<Baseline>): Boolean = rows.isNotEmpty() && rows.none { it.isSeed }
+
     /** Days of real data behind the fingerprint, 0 to 14. */
     fun learnedDays(rows: List<Baseline>): Int = (rows.maxOfOrNull { it.sampleCount } ?: 0).coerceIn(0, 14)
 

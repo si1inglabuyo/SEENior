@@ -274,7 +274,7 @@ private fun RoutineTabContent(state: SeniorRoutineState) {
     }
     CardBox(bg = SeniorColors.BlueLightBg, border = SeniorColors.BlueBorder) {
         Text(
-            SeniorRoutineText.learning(state.days, fil),
+            if (state.fullyLearned) SeniorRoutineText.learnedAll(fil) else SeniorRoutineText.learning(state.days, fil),
             color = SeniorColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold
         )
         Box(
@@ -287,12 +287,12 @@ private fun RoutineTabContent(state: SeniorRoutineState) {
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth((state.days / 14f).coerceIn(0f, 1f))
+                    .fillMaxWidth(if (state.fullyLearned) 1f else (state.days / 14f).coerceIn(0f, 1f))
                     .height(8.dp)
                     .background(SeniorColors.Green)
             )
         }
-        Note(SeniorRoutineText.learningDetail(fil))
+        Note(if (state.fullyLearned) SeniorRoutineText.learnedDetail(state.days, fil) else SeniorRoutineText.learningDetail(fil))
     }
 
     CardBox {
