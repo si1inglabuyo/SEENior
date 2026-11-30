@@ -197,25 +197,6 @@ export default function WeeklyReport({ data, generatedAt, barangay, weekly = tru
           </Section>
         </div>
 
-        <Section n={9} title={`Compared with the ${unit} before (${short(r.previous.from)} – ${short(r.previous.to)})`}>
-          <table className="lh-table">
-            <thead><tr><th>Measure</th><th className="n">Before</th><th className="n">This {unit}</th></tr></thead>
-            <tbody>
-              <tr><td>Escalated alerts</td><td className="n">{r.previous.total}</td><td className="n">{r.total}</td></tr>
-              <tr>
-                <td>False-alarm share</td>
-                <td className="n">{r.previous.falseShare === null ? '—' : `${r.previous.falseShare}%`}</td>
-                <td className="n">{r.falseShare === null ? '—' : `${r.falseShare}%`}</td>
-              </tr>
-              <tr>
-                <td>Average alert → resolved</td>
-                <td className="n">{spanLabel(r.previous.resolvedAvg)}</td>
-                <td className="n">{spanLabel(r.response.resolved.avg)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </Section>
-
         <div className="lh-sig">
           <div><b>PREPARED BY:</b> <small>(Responder)</small></div>
           <div><b>NOTED BY:</b> <small>(OSCA Officer)</small></div>
