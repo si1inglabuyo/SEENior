@@ -118,24 +118,52 @@ function summary(alerts) {
   }
 }
 
-// ---- weekly ----
+// ---- summary over a date range (the weekly summary is a 7-day range) ----
 
-export function buildWeekly({ alerts, seniors, weekStart, nowMs = Date.now() }) {
-  const weekEnd = addDays(weekStart, 6)
-  const prevStart = addDays(weekStart, -7)
-  const prevEnd = addDays(weekStart, -1)
+// Longest range a summary covers: a year, so the per-period chart stays readable.
+export const MAX_RANGE_DAYS = 366
+
+// Days in an inclusive Manila date range.
+export const rangeDays = (fromIso, toIso) =>
+  Math.round((manilaMidnight(addDays(toIso, 1)) - manilaMidnight(fromIso)) / DAY_MS)
+
+// The bars under "Alerts per day": one per day up to two weeks, one per week up to about three
+// months, else one per calendar month. Each bucket = { day: first date, to: last date, count, unit }.
+export function buckets(alerts, fromIso, toIso) {
+  const days = rangeDays(fromIso, toIso)
+  const out = []
+  const push = (from, to, unit) => {
+    const last = to > toIso ? toIso : to
+    out.push({ day: from, to: last, unit, count: alerts.filter((a) => inRange(toMs(a.created_at), from, last)).length })
+  }
+  if (days <= 14) {
+    for (let i = 0; i < days; i++) push(addDays(fromIso, i), addDays(fromIso, i), 'day')
+  } else if (days <= 92) {
+    for (let d = fromIso; d <= toIso; d = addDays(d, 7)) push(d, addDays(d, 6), 'week')
+  } else {
+    for (let d = fromIso; d <= toIso; ) {
+      const [y, m] = d.split('-').map(Number)
+      const nextMonth = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10)
+      push(d, addDays(nextMonth, -1), 'month')
+      d = nextMonth
+    }
+  }
+  return out
+}
+
+// Every figure on the summary for one Manila date range (inclusive), plus the same figures for
+// the range of equal length just before it. `alerts` must cover both ranges.
+export function buildSummary({ alerts, seniors, fromIso, toIso, nowMs = Date.now() }) {
+  const days = rangeDays(fromIso, toIso)
+  const prevEnd = addDays(fromIso, -1)
+  const prevStart = addDays(fromIso, -days)
   const live = alerts.filter((a) => a.status !== 'pending')
-  const week = live.filter((a) => inRange(toMs(a.created_at), weekStart, weekEnd))
+  const period = live.filter((a) => inRange(toMs(a.created_at), fromIso, toIso))
   const prev = live.filter((a) => inRange(toMs(a.created_at), prevStart, prevEnd))
 
-  const perDay = Array.from({ length: 7 }, (_, i) => {
-    const day = addDays(weekStart, i)
-    return { day, count: week.filter((a) => manilaDate(toMs(a.created_at)) === day).length }
-  })
-
-  const now = summary(week)
+  const now = summary(period)
   const before = summary(prev)
-  const perPook = Object.entries(tally(week, (a) => a.senior_pook || 'Not set')).sort((a, b) => b[1] - a[1])
+  const perPook = Object.entries(tally(period, (a) => a.senior_pook || 'Not set')).sort((a, b) => b[1] - a[1])
 
   const active = seniors.filter((s) => s.status !== 'inactive')
   const stale = nowMs - 24 * 3600 * 1000
@@ -149,12 +177,16 @@ export function buildWeekly({ alerts, seniors, weekStart, nowMs = Date.now() }) 
   }
 
   return {
-    weekStart,
-    weekEnd,
+    fromIso,
+    toIso,
+    days,
+    // Kept for the weekly layout and older callers.
+    weekStart: fromIso,
+    weekEnd: toIso,
     ...now,
-    perDay,
+    perDay: buckets(period, fromIso, toIso),
     perPook,
-    response: responseTimes(week),
+    response: responseTimes(period),
     roster,
     previous: {
       from: prevStart,
@@ -164,6 +196,11 @@ export function buildWeekly({ alerts, seniors, weekStart, nowMs = Date.now() }) 
       resolvedAvg: responseTimes(prev).resolved.avg,
     },
   }
+}
+
+// The weekly summary: Monday to Sunday.
+export function buildWeekly({ alerts, seniors, weekStart, nowMs = Date.now() }) {
+  return buildSummary({ alerts, seniors, fromIso: weekStart, toIso: addDays(weekStart, 6), nowMs })
 }
 
 // ---- one senior ----

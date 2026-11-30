@@ -1,7 +1,7 @@
 // Run with: node --test src/reportData.test.js
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addDays, buildSenior, buildWeekly, lastCompleteWeek, mondayOf, outcomeOf, spanLabel } from './reportData.js'
+import { addDays, buckets, buildSenior, buildSummary, buildWeekly, lastCompleteWeek, mondayOf, outcomeOf, rangeDays, spanLabel } from './reportData.js'
 
 // 2026-10-20 is a Tuesday; its Monday is 2026-10-19.
 const alert = (created_at, extra = {}) => ({
@@ -171,4 +171,39 @@ test('a false alarm counts as closed and is reported as a false alarm', () => {
   }))
   assert.equal(r.outcome, 'false_alarm')
   assert.equal(r.times.closed, 300)
+})
+
+
+test('a custom range counts only its own days and compares with the range of equal length before it', () => {
+  // Range Oct 19-28 (10 days); the range before is Oct 9-18.
+  const alerts = [
+    alert('2026-10-19T01:00:00'), // Oct 19, 9 AM Manila
+    alert('2026-10-28T10:00:00'), // Oct 28, 6 PM Manila
+    alert('2026-10-28T17:00:00'), // Oct 29, 1 AM Manila: outside
+    alert('2026-10-10T02:00:00', { status: 'false_positive' }), // before
+  ]
+  const r = buildSummary({ alerts, seniors: [], fromIso: '2026-10-19', toIso: '2026-10-28' })
+  assert.equal(r.days, 10)
+  assert.equal(r.total, 2)
+  assert.deepEqual([r.previous.from, r.previous.to, r.previous.total, r.previous.falseShare], ['2026-10-09', '2026-10-18', 1, 100])
+  assert.equal(r.perDay.length, 10)
+  assert.equal(r.perDay.reduce((n, b) => n + b.count, 0), 2)
+})
+
+test('the weekly summary is a seven-day range', () => {
+  const alerts = [alert('2026-10-20T01:00:00')]
+  const w = buildWeekly({ alerts, seniors: [], weekStart: '2026-10-19' })
+  const s = buildSummary({ alerts, seniors: [], fromIso: '2026-10-19', toIso: '2026-10-25' })
+  assert.deepEqual(w, { ...s })
+  assert.equal(w.perDay.length, 7)
+})
+
+test('bars are days up to two weeks, weeks up to three months, then months', () => {
+  assert.equal(rangeDays('2026-11-01', '2026-11-30'), 30)
+  assert.equal(buckets([], '2026-11-01', '2026-11-14').length, 14)
+  const weeks = buckets([], '2026-11-01', '2026-11-30')
+  assert.deepEqual([weeks.length, weeks[0].unit, weeks.at(-1).day, weeks.at(-1).to], [5, 'week', '2026-11-29', '2026-11-30'])
+  const months = buckets([], '2026-09-15', '2026-12-31')
+  assert.deepEqual(months.map((b) => b.day), ['2026-09-15', '2026-10-01', '2026-11-01', '2026-12-01'])
+  assert.equal(months[0].to, '2026-09-30')
 })

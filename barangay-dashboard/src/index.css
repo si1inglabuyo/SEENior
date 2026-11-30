@@ -874,6 +874,47 @@ h4 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase;
   .rpt h2, .rpt-table tr, .rpt-kpis, .rpt-sig { break-inside: avoid; }
 }
 
+/* --- summary report on the OSCA letterhead (WeeklyReport) --- */
+.lh { color: #1a1a1a; max-width: 860px; }
+.lh-head { display: flex; align-items: center; gap: 18px; padding-bottom: 8px; border-bottom: 4px solid #c8682a; }
+.lh-logo { width: 84px; height: 84px; object-fit: contain; flex: none; }
+.lh-office { flex: 1; text-align: center; line-height: 1.25; }
+.lh-brgy { font-size: 22px; font-weight: 800; letter-spacing: .01em; }
+.lh-osca { font-size: 15px; font-weight: 700; }
+.lh-addr { font-size: 12.5px; }
+.lh-no { align-self: flex-start; font-size: 12px; white-space: nowrap; }
+.lh-no span { display: inline-block; width: 64px; border-bottom: 1px solid #1a1a1a; }
+.rpt .lh-title { text-align: center; margin: 14px 0 10px; font-size: 19px; font-weight: 800; text-decoration: underline; color: #1a1a1a; }
+.lh-frame { border: 1px solid #3a3a3a; }
+.lh-meta { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #3a3a3a; }
+.lh-meta > div { padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
+.lh-meta > div + div { border-left: 1px solid #3a3a3a; }
+.lh-meta b { font-size: 13px; }
+.lh-meta span { font-size: 13px; padding-left: 14px; }
+.lh-sec { padding: 6px 10px 10px; border-bottom: 1px solid #3a3a3a; }
+.lh-sec h2 { margin: 0 0 6px; font-size: 13.5px; font-weight: 800; text-transform: uppercase; color: #1a1a1a; border: 0; padding: 0; letter-spacing: 0; }
+.lh-cols { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #3a3a3a; }
+.lh-cols > .lh-sec { border-bottom: 0; }
+.lh-cols > .lh-sec + .lh-sec { border-left: 1px solid #3a3a3a; }
+.lh-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid #3a3a3a; }
+.lh-kpis > div { padding: 6px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.lh-kpis > div + div { border-left: 1px solid #3a3a3a; }
+.lh-kpis b { font-size: 17px; }
+.lh-kpis span { font-size: 11px; }
+.lh-chartbox { border: 1px solid #3a3a3a; padding: 6px 8px 0; }
+.lh-table { width: 100%; border-collapse: collapse; border: 1px solid #3a3a3a; }
+.lh-table th, .lh-table td { border: 1px solid #3a3a3a; padding: 4px 8px; font-size: 12.5px; text-align: left; }
+.lh-table th { background: #fde4d4; font-weight: 700; }
+.lh-table .n { text-align: right; }
+.lh-risk th { width: 18%; }
+.lh-sig { display: grid; grid-template-columns: 1fr 1fr; min-height: 84px; }
+.lh-sig > div { padding: 8px 10px; font-size: 13px; }
+.lh-sig > div + div { border-left: 1px solid #3a3a3a; }
+.lh-sig small { font-size: 11px; }
+@media print {
+  .lh-sec, .lh-cols, .lh-kpis, .lh-sig, .lh-table tr { break-inside: avoid; }
+}
+
 /* --- dispatch: hall status, area warning, pook grid, tiers, Responders and response panel --- */
 /* Darker than --warn and --ok so tile text and status lines stay readable on the soft fills. */
 :root {
