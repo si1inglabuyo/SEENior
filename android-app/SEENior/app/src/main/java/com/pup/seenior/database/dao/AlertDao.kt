@@ -56,6 +56,24 @@ interface AlertDao {
     suspend fun getActiveAlert(seniorId: Int, triggerType: String): Alert?
 
     /**
+     * The open routine alert of any of [triggerTypes] (stillness, movement, untouched phone),
+     * newest first. One quiet spell trips several of those signals; they share this one alert
+     * so the senior is asked once and the family and barangay see one incident (2026-11-30).
+     */
+    @Query("""
+        SELECT * FROM Alerts
+        WHERE senior_id = :seniorId AND trigger_type IN (:triggerTypes)
+          AND status IN ('pending', 'acknowledged_family', 'escalated_barangay')
+        ORDER BY triggered_at DESC
+        LIMIT 1
+    """)
+    suspend fun getActiveRoutineAlert(seniorId: Int, triggerTypes: List<String>): Alert?
+
+    /** Raises an open alert's level only, leaving its own score and figures alone. */
+    @Query("UPDATE Alerts SET risk_level = :riskLevel WHERE alert_id = :alertId")
+    suspend fun updateRiskLevel(alertId: Int, riskLevel: String)
+
+    /**
      * The same dedup check, but only against alerts raised at or after [notBefore].
      *
      * [getActiveAlert] suits signals that describe a state (inactivity), where one alert should

@@ -1,5 +1,6 @@
 package com.pup.seenior.detection
 
+import com.pup.seenior.alerts.AlertEscalator
 import com.pup.seenior.baseline.SeedBaselineGenerator
 import com.pup.seenior.database.dao.AlertDao
 import com.pup.seenior.database.dao.BaselineDao
@@ -31,6 +32,17 @@ object MedianMadDetector {
         "movement_score" to "movement",
         "screen_idle_duration" to "screen_idle"
     )
+
+    /**
+     * The routine signals that share one open alert. A quiet spell usually trips stillness and
+     * the untouched phone together; before 2026-11-30 each opened its own alert, so the senior
+     * was asked twice and the family and barangay saw two incidents. Falls, SOS and the
+     * Isolation Forest flag stay separate.
+     */
+    val ROUTINE_TRIGGERS: List<String> = FEATURE_TO_TRIGGER.values.toList()
+
+    /** Timeline step written when another routine signal joins an open alert. */
+    const val STEP_SIGNAL_JOINED = "signal_joined"
 
     /** Which side of the median is the side worth acting on. See [FEATURE_CONCERN]. */
     private enum class Concern { ABOVE_MEDIAN, BELOW_MEDIAN }
@@ -190,14 +202,36 @@ object MedianMadDetector {
                 continue
             }
 
-            val active = alertDao.getActiveAlert(seniorId, triggerType)
+            val active = alertDao.getActiveRoutineAlert(seniorId, ROUTINE_TRIGGERS)
             if (active != null) {
-                // Upgrade only: medium can become high, but an open alert is never talked down.
-                if (RISK_ORDER.indexOf(risk.stored) > RISK_ORDER.indexOf(active.riskLevel)) {
-                    alertDao.updateSeverity(active.alertId, risk.stored, zScore)
-                    alertDao.updateReading(active.alertId, figures.reading, figures.usual, figures.spread)
-                    // Reported so the cloud copy can be corrected.
-                    upgraded += active.alertId
+                val raises = RISK_ORDER.indexOf(risk.stored) > RISK_ORDER.indexOf(active.riskLevel)
+                if (active.triggerType == triggerType) {
+                    // Upgrade only: medium can become high, but an open alert is never talked down.
+                    if (raises) {
+                        alertDao.updateSeverity(active.alertId, risk.stored, zScore)
+                        alertDao.updateReading(active.alertId, figures.reading, figures.usual, figures.spread)
+                        // Reported so the cloud copy can be corrected.
+                        upgraded += active.alertId
+                    }
+                } else {
+                    // Another signal of the same quiet spell joins the open alert. It may raise
+                    // the level, but the alert keeps its own type, score and figures, which
+                    // describe the signal that opened it. The join is written once per signal.
+                    if (raises) {
+                        alertDao.updateRiskLevel(active.alertId, risk.stored)
+                        upgraded += active.alertId
+                    }
+                    if (!hasJoined(active.escalationSteps, triggerType)) {
+                        alertDao.updateEscalationSteps(
+                            active.alertId,
+                            AlertEscalator.appendStep(
+                                active.escalationSteps,
+                                STEP_SIGNAL_JOINED,
+                                sensorData.timestamp,
+                                mapOf("trigger" to triggerType, "risk" to risk.stored)
+                            )
+                        )
+                    }
                 }
                 continue
             }
@@ -257,5 +291,16 @@ object MedianMadDetector {
                 status = STATUS_LOGGED
             )
         )
+    }
+
+    /** Whether [triggerType] has already joined the alert whose timeline is [steps]. */
+    internal fun hasJoined(steps: String, triggerType: String): Boolean = try {
+        val arr = org.json.JSONArray(steps)
+        (0 until arr.length()).any {
+            val step = arr.optJSONObject(it)
+            step?.optString("step") == STEP_SIGNAL_JOINED && step.optString("trigger") == triggerType
+        }
+    } catch (e: Exception) {
+        false
     }
 }

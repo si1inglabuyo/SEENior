@@ -72,7 +72,10 @@ object AnomalySimulator {
             baselineDao.getBaselineByFeatureAndTimeBlock(senior.seniorId, signal.featureName, timeBlock)
                 ?: return Result.NoBaseline
 
-        if (alertDao.getActiveAlert(senior.seniorId, signal.triggerType) != null) return Result.AlreadyActive
+        // Routine signals share one open alert, so any open one means this would only join it.
+        if (alertDao.getActiveRoutineAlert(senior.seniorId, MedianMadDetector.ROUTINE_TRIGGERS) != null) {
+            return Result.AlreadyActive
+        }
 
         // Invert the detector's formula so the reading lands at a known z-score against this
         // senior's actual baseline, whatever it is.
