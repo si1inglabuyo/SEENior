@@ -4,9 +4,22 @@ import com.pup.seenior.network.dto.RoutineRowDto
 import com.pup.seenior.ui.family.RoutineWording
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 class RoutineSyncerTest {
+
+    @Test
+    fun historyWindowIsThirtyDaysCountingToday() {
+        val today = LocalDate.of(2026, 11, 30)
+        val from = LocalDate.parse(RoutineSyncer.historyFrom(today))
+        val days = ChronoUnit.DAYS.between(from, today) + 1
+        assertEquals(30L, days)
+        // 20 cells a day must fit the server's 30-day keep.
+        assertTrue(days * 20 <= 600)
+    }
 
     private fun row(
         feature: String = "movement_score",
