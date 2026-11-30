@@ -140,14 +140,31 @@ class SensorCollectionService : Service(), SensorEventListener
                         // the screen, hence the minimum age.
                         val keyguardUp = keyguardManager.isKeyguardLocked
                         Log.i(TAG_SCREEN, "screen on, keyguardLocked=" + keyguardUp)
-                        if (!keyguardUp) clearAlertsOnPhoneUse(SCREEN_ON_MIN_ALERT_AGE_MS)
+                        if (!keyguardUp) {
+                            endStillnessForPhoneUse()
+                            clearAlertsOnPhoneUse(SCREEN_ON_MIN_ALERT_AGE_MS)
+                        }
                     }
                     Intent.ACTION_USER_PRESENT -> {
                         screenUnlockCount++
+                        endStillnessForPhoneUse()
                         clearAlertsOnPhoneUse()
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Unlocking the phone ends a stillness streak, as moving it does (decided 2026-11-30): someone
+     * who unlocks the phone is awake, and the Home card's live timer must agree with the detector.
+     * The next reading's `inactivity_duration` then counts from the unlock. Caller holds [stateLock].
+     */
+    private fun endStillnessForPhoneUse() {
+        val now = System.currentTimeMillis()
+        if (now > lastSignificantMovementAt) {
+            lastSignificantMovementAt = now
+            liveLastMovementAt = now
         }
     }
 

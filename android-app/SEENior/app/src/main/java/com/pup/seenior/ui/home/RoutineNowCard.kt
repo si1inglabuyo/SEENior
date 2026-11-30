@@ -77,8 +77,6 @@ object RoutineNowText {
     fun nap(fil: Boolean) =
         if (fil) "Oras ng pahinga na sinabi ninyo. Hindi po magtatanong ang app ngayon."
         else "Resting time you told us about. The app does not ask now."
-    fun asOf(time: String, fil: Boolean) =
-        if (fil) "Sukat noong $time. Nag-a-update tuwing 5 minuto." else "Measured at $time. Updates every 5 minutes."
     /** A nap comes before the ask time: it is not counted and the count starts again after it. */
     fun napAhead(start: String, end: String, askAt: String?, fil: Boolean): String = when {
         askAt != null && fil -> "Hindi po binibilang ang inyong pag-idlip ($start - $end). Pagkatapos nito, magsisimula ulit ang bilang, kaya magtatanong ang app kung ligtas at maayos kayo bandang $askAt."
@@ -86,9 +84,6 @@ object RoutineNowText {
         fil -> "Hindi po binibilang ang inyong pag-idlip ($start - $end). Pagkatapos nito, magsisimula ulit ang bilang."
         else -> "Your nap ($start - $end) is not counted. After your nap the count starts again."
     }
-    fun liveNote(fil: Boolean) =
-        if (fil) "Live · Bumabalik sa 0 kapag gumalaw kayo. Sinusuri ng app tuwing 5 minuto."
-        else "Live · Goes back to 0 when you move. The app checks every 5 minutes."
 
     /** "12:45" under an hour, "1:02:45" from an hour: a clock that visibly counts up. */
     fun ticking(seconds: Long): String {
@@ -97,7 +92,7 @@ object RoutineNowText {
         val s = seconds % 60
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
-    fun seeWholeDay(fil: Boolean) = if (fil) "Tingnan ang buong araw ko ›" else "See my whole day ›"
+    fun seeWholeDay(fil: Boolean) = if (fil) "Aking routine ›" else "My routine ›"
 
     fun clock(epochMs: Long): String =
         DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH).format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
@@ -263,10 +258,6 @@ private fun LiveBody(s: RoutineNow.State.Live, fil: Boolean) {
         Text(
             if (s.live) RoutineNowText.ticking(s.stillSeconds) else SeniorRoutineText.duration(s.stillSeconds, fil),
             color = SeniorColors.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold
-        )
-        Text(
-            if (s.live) RoutineNowText.liveNote(fil) else RoutineNowText.asOf(RoutineNowText.clock(s.readingAt), fil),
-            color = SeniorColors.TextSecondary, fontSize = 13.sp
         )
         StillBar(s, fil)
         Spacer(Modifier.height(10.dp))
