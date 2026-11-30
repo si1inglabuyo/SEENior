@@ -321,7 +321,7 @@ private fun RoutineTabContent(state: SeniorRoutineState) {
     Note(SeniorRoutineText.legend(fil))
 
     askFor?.let { a ->
-        (a.still ?: a.idle)?.let { w -> AskSheet(a.block, w, state.livesAlone, fil) { askFor = null } }
+        (a.still ?: a.idle)?.let { w -> SeniorAskSheet(a.block, w, state.livesAlone, fil) { askFor = null } }
     }
 }
 
@@ -367,51 +367,6 @@ private fun AskBox(u: UsualBlock, fil: Boolean, onWhy: () -> Unit) {
     }
 }
 
-/** The "?" sheet: the working behind one limit, in plain words. */
-@Composable
-private fun AskSheet(block: String, w: SeniorAsk.Working, livesAlone: Boolean, fil: Boolean, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(SeniorAsk.sheetTitle(w, fil), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(SeniorAsk.sheetIntro(block, fil), fontSize = 15.sp, lineHeight = 20.sp)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SeniorColors.GreenLightBg)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    val lines = SeniorAsk.sheetLines(block, w, fil)
-                    lines.forEachIndexed { i, (label, value) ->
-                        val last = i == lines.lastIndex
-                        if (last) HorizontalDivider(color = SeniorColors.GreenBorder)
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                            Text(
-                                label, fontSize = 14.sp, modifier = Modifier.weight(1f),
-                                fontWeight = if (last) FontWeight.Bold else FontWeight.Normal
-                            )
-                            Text(
-                                value, fontSize = 14.sp, textAlign = TextAlign.End, softWrap = false,
-                                fontWeight = if (last) FontWeight.Bold else FontWeight.SemiBold,
-                                modifier = Modifier.padding(start = 8.dp)
-                            )
-                        }
-                    }
-                }
-                if (w.raised) Text(SeniorAsk.sheetRaisedNote(fil), fontSize = 14.sp, lineHeight = 19.sp)
-                Text(SeniorAsk.sheetHowItAsks(livesAlone, fil), fontSize = 15.sp, lineHeight = 20.sp)
-                Text(SeniorAsk.sheetPhoneNote(fil), color = SeniorColors.TextSecondary, fontSize = 14.sp, lineHeight = 19.sp)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(SeniorAsk.sheetButton(fil), color = SeniorColors.Green, fontWeight = FontWeight.Bold)
-            }
-        }
-    )
-}
 
 // ------------------------------------------------------------------ yesterday / today
 
