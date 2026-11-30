@@ -373,7 +373,7 @@ fun SeniorDashboard(onAccountDeleted: () -> Unit) {
                     val alertsSelected = highlighted && activeTab == entry
                     NavigationBarItem(
                         selected = activeTab == entry,
-                        onClick = { tab = entry },
+                        onClick = { routineOpen = false; tab = entry },
                         icon = {
                             // Every icon sits in a fixed box so a bigger Alerts glyph doesn't move its label.
                             Box(modifier = Modifier.size(TAB_ICON_SLOT), contentAlignment = Alignment.Center) {
