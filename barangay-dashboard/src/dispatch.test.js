@@ -31,15 +31,17 @@ const ids = (list) => list.map((a) => a.id)
 
 test('tiers follow the agreed order', () => {
   assert.equal(tierOf(alert([], { trigger_type: 'sos' })), 1)
-  assert.equal(tierOf(alert([], { trigger_type: 'fall_pattern' })), 2)
-  assert.equal(tierOf(alert([{ step: 'escalated_barangay' }])), 3)
+  assert.equal(tierOf(alert([{ step: 'escalated_barangay' }])), 2)
+  assert.equal(tierOf(alert([], { trigger_type: 'fall_pattern' })), 3)
+  // A fall the family escalated counts as their request.
+  assert.equal(tierOf(alert([{ step: 'escalated_barangay' }], { trigger_type: 'fall_pattern' })), 2)
   assert.equal(tierOf(alert([], { senior_has_family_contact: false })), 4)
   assert.equal(tierOf(alert()), 4)
 })
 
 test('SOS and falls keep their tier even for a senior living alone', () => {
   assert.equal(tierOf(alert([], { trigger_type: 'sos', senior_has_family_contact: false })), 1)
-  assert.equal(tierOf(alert([], { trigger_type: 'fall_pattern', senior_has_family_contact: false })), 2)
+  assert.equal(tierOf(alert([], { trigger_type: 'fall_pattern', senior_has_family_contact: false })), 3)
 })
 
 test('a high tier with nobody sent is red, an anomaly starts amber with a call', () => {

@@ -36,15 +36,17 @@ export function responderProblem(name, taken) {
 // clear an alert without sending anyone.
 export const TIERS = [
   { tier: 1, label: 'SOS', action: 'Send a Team Now', callFirst: false },
-  { tier: 2, label: 'Potential Fall', action: 'Send a Team Now', callFirst: false },
-  { tier: 3, label: 'Family Requested a Welfare Check', action: 'Send a Team', callFirst: false },
+  { tier: 2, label: 'Family Requested a Welfare Check', action: 'Send a Team', callFirst: false },
+  { tier: 3, label: 'Potential Fall', action: 'Send a Team Now', callFirst: false },
   { tier: 4, label: 'Anomaly', action: 'Call First, Then Send a Team', callFirst: true },
 ]
 
 export function tierOf(alert) {
   if (alert.trigger_type === 'sos') return 1
-  if (alert.trigger_type === 'fall_pattern') return 2
-  if ((alert.escalation_steps || []).some((e) => e && e.step === 'escalated_barangay')) return 3
+  // A family's request outranks a fall alone (changed 2026-11-30): a relative asking for a
+  // check is a person saying help is needed. A fall the family escalated is therefore Tier 2.
+  if ((alert.escalation_steps || []).some((e) => e && e.step === 'escalated_barangay')) return 2
+  if (alert.trigger_type === 'fall_pattern') return 3
   return 4
 }
 
