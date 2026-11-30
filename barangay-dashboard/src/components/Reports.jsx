@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { recordAccess } from '../audit'
-import { addDays, buildIncident, buildSenior, buildWeekly, lastCompleteWeek, mondayOf } from '../reportData'
+import { MAX_RANGE_DAYS, addDays, buildIncident, buildSenior, buildSummary, buildWeekly, lastCompleteWeek, mondayOf, rangeDays } from '../reportData'
 import { dateTimeLabel } from '../format'
 import { triggerShort } from '../labels'
 import SectionCard from './SectionCard'
@@ -12,10 +12,20 @@ import { IconChart } from '../icons'
 
 const todayIso = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
 
+// The name on the letterhead: what Settings saved in this browser, else the account's barangay.
+function savedBarangayName() {
+  try {
+    return JSON.parse(localStorage.getItem('seenior.barangayInfo') || '{}').name || ''
+  } catch {
+    return ''
+  }
+}
+
 // Printable reports for the barangay. Built in the browser from the same endpoints the other
 // screens use; "Print / Save as PDF" hands the page to the browser's print dialog.
 export default function Reports({ onSessionLost }) {
-  const [kind, setKind] = useState('weekly') // 'weekly' | 'senior' | 'incident'
+  const [kind, setKind] = useState('weekly') // 'weekly' | 'range' | 'senior' | 'incident'
+  const [barangay, setBarangay] = useState(savedBarangayName)
   const [weekStart, setWeekStart] = useState(() => lastCompleteWeek())
   const [seniors, setSeniors] = useState([])
   const [syncId, setSyncId] = useState('')
@@ -36,6 +46,13 @@ export default function Reports({ onSessionLost }) {
         else setError(err.message)
       })
   }, [onSessionLost])
+
+  useEffect(() => {
+    if (barangay) return
+    api('/auth/me')
+      .then((me) => me.barangay && setBarangay(me.barangay))
+      .catch(() => {})
+  }, [barangay])
 
   useEffect(() => {
     if (kind !== 'incident') return
@@ -62,6 +79,17 @@ export default function Reports({ onSessionLost }) {
         ])
         recordAccess('report_generated', { kind: 'weekly', week_start: monday })
         setReport({ kind, generatedAt, data: buildWeekly({ alerts, seniors: roster, weekStart: monday }) })
+      } else if (kind === 'range') {
+        if (fromIso > toIso) throw new Error('The start date is after the end date.')
+        const days = rangeDays(fromIso, toIso)
+        if (days > MAX_RANGE_DAYS) throw new Error('Choose a range of one year or less.')
+        // The range plus the range of equal length before it, for the comparison.
+        const [alerts, roster] = await Promise.all([
+          api(`/barangay/alerts?scope=all&date_from=${addDays(fromIso, -days)}&date_to=${toIso}`),
+          api('/barangay/seniors'),
+        ])
+        recordAccess('report_generated', { kind: 'range', from: fromIso, to: toIso })
+        setReport({ kind, generatedAt, data: buildSummary({ alerts, seniors: roster, fromIso, toIso }) })
       } else if (kind === 'incident') {
         const alert = incidents.find((a) => a.sync_id === alertId)
         if (!alert) throw new Error('Choose an incident first.')
@@ -96,6 +124,7 @@ export default function Reports({ onSessionLost }) {
             Report
             <select value={kind} onChange={(e) => { setKind(e.target.value); setReport(null) }}>
               <option value="weekly">Weekly summary (whole barangay)</option>
+              <option value="range">Summary for a date range (whole barangay)</option>
               <option value="senior">Senior summary (one person)</option>
               <option value="incident">Incident report (one alert)</option>
             </select>
@@ -105,6 +134,17 @@ export default function Reports({ onSessionLost }) {
               Week starting (Monday)
               <input type="date" value={weekStart} onChange={(e) => e.target.value && setWeekStart(mondayOf(e.target.value))} />
             </label>
+          ) : kind === 'range' ? (
+            <>
+              <label>
+                From
+                <input type="date" value={fromIso} max={toIso} onChange={(e) => e.target.value && setFromIso(e.target.value)} />
+              </label>
+              <label>
+                To
+                <input type="date" value={toIso} min={fromIso} onChange={(e) => e.target.value && setToIso(e.target.value)} />
+              </label>
+            </>
           ) : kind === 'incident' ? (
             <label>
               Incident
@@ -151,7 +191,10 @@ export default function Reports({ onSessionLost }) {
       </SectionCard>
 
       {report?.kind === 'weekly' && (
-        <WeeklyReport data={report.data} generatedAt={report.generatedAt} />
+        <WeeklyReport data={report.data} generatedAt={report.generatedAt} barangay={barangay} weekly />
+      )}
+      {report?.kind === 'range' && (
+        <WeeklyReport data={report.data} generatedAt={report.generatedAt} barangay={barangay} weekly={false} />
       )}
       {report?.kind === 'incident' && (
         <IncidentReport
