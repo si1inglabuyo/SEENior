@@ -5,6 +5,7 @@ import com.pup.seenior.detection.MedianMad
 import com.pup.seenior.detection.MedianMadDetector
 import com.pup.seenior.network.dto.RoutineRowDto
 import com.pup.seenior.network.dto.RoutineTimingDto
+import com.pup.seenior.ui.routine.SeniorAsk
 import com.pup.seenior.ui.routine.SeniorRoutineText
 
 /**
@@ -72,9 +73,52 @@ object RoutineAskWording {
         }
     }
 
-    fun nightLine(fil: Boolean) =
-        if (fil) "Hindi po nagtatanong habang natutulog. Nag-aalerto pa rin po ang pagkahulog anumang oras."
-        else "Not asked while asleep. A fall still raises an alert at any hour."
+    /**
+     * The night's working from the cloud figures and the night's length (night start to morning
+     * start, from the phone's block times). Uses the plain 2.5 gate, like the rest of this card,
+     * so it is "about". Null while the night is still the setup guess or the times are unknown.
+     */
+    fun nightWorking(rows: List<RoutineRowDto>, learned: Boolean, timing: RoutineTimingDto?): SeniorAsk.NightWorking? {
+        if (!learned || timing == null) return null
+        val nightMinutes = ((timing.morningStart - timing.nightStart) % 1440 + 1440) % 1440
+        if (nightMinutes == 0) return null
+        return SeniorAsk.nightWorking(
+            row(rows, "inactivity_duration", "night")?.let { it.medianValue to it.madValue },
+            row(rows, "screen_idle_duration", "night")?.let { it.medianValue to it.madValue },
+            emptyMap(), nightMinutes * 60L
+        )
+    }
+
+    fun nightLine(n: SeniorAsk.NightWorking?, fil: Boolean): String {
+        val limit = n?.limit
+        return when {
+            limit == null && fil -> "Hindi po nagtatanong sa karaniwang tulog ng senior. Nag-aalerto pa rin po ang pagkahulog anumang oras."
+            limit == null -> "Not asked during the senior's usual sleep. A fall still raises an alert at any hour."
+            fil -> "Sa gabi, magtatanong lang po ang app pagkalipas ng mga ${RoutineWording.duration(limit, fil)} na hindi gumagalaw ang senior. Nag-aalerto pa rin po ang pagkahulog anumang oras."
+            else -> "At night the app asks only after about ${RoutineWording.duration(limit, fil)} without moving. A fall still raises an alert at any hour."
+        }
+    }
+
+    fun nightSheetTitle(fil: Boolean) = if (fil) "Bakit iba sa gabi?" else "Why is night different?"
+
+    fun nightSheetIntro(fil: Boolean) =
+        if (fil) "Normal po ang hindi paggalaw habang natutulog, kaya sa gabi mas mahaba ang palugit ng app kaysa sa araw. Ang bilang ay nagsisimula sa simula ng gabi ng senior."
+        else "Being still is normal during sleep, so at night the app gives much more room than during the day. The count starts when the senior's night begins."
+
+    fun nightSheetLines(n: SeniorAsk.NightWorking, fil: Boolean): List<Pair<String, String>> {
+        fun d(s: Double) = RoutineWording.duration(s, fil)
+        return listOf(
+            (if (fil) "Karaniwang hindi gumagalaw sa gabi" else "Usually still at night") to d(n.usual),
+            (if (fil) "Karaniwang pagbabago bawat gabi" else "Nights change by about") to "± ${d(n.spread)}",
+            (if (fil) "Haba ng gabi" else "Night lasts") to d(n.nightSeconds.toDouble()),
+            (if (fil) "Nagtatanong pagkalipas ng mga" else "Asks after about") to
+                (n.limit?.let { d(it) } ?: if (fil) "hindi sa gabi" else "not during the night")
+        )
+    }
+
+    fun nightSheetNote(fil: Boolean) =
+        if (fil) "Nag-aalerto pa rin po ang pagkahulog anumang oras, at gumagana ang SOS kahit kailan."
+        else "A fall still raises an alert at any hour, and SOS works at any time."
 
     fun nowBadge(fil: Boolean) = if (fil) "NGAYON" else "NOW"
 

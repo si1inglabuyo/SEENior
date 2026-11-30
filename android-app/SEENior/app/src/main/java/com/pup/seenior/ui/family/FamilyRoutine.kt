@@ -40,6 +40,7 @@ import com.pup.seenior.network.RetrofitClient
 import com.pup.seenior.network.dto.RoutineDto
 import com.pup.seenior.network.dto.RoutineRowDto
 import com.pup.seenior.network.dto.RoutineTimingDto
+import com.pup.seenior.ui.routine.SeniorAsk
 import com.pup.seenior.session.FamilySession
 import com.pup.seenior.session.SessionState
 import kotlinx.coroutines.launch
@@ -315,13 +316,19 @@ private fun RoutineBody(rows: List<RoutineRowDto>, timing: RoutineTimingDto?, fi
                         }
                     }
                 }
-                AskBox(rows, p.block, p.learned, p.block == nowBlock, fil) { sheetFor = p.block }
+                AskBox(rows, timing, p.block, p.learned, p.block == nowBlock, fil) { sheetFor = p.block }
             }
         }
     }
     sheetFor?.let { block ->
-        RoutineAskWording.stillWorking(rows, block, learned = true)?.let { w ->
-            AskSheet(block, w, fil) { sheetFor = null }
+        if (block == "night") {
+            RoutineAskWording.nightWorking(rows, learned = true, timing = timing)?.let { n ->
+                NightSheet(n, fil) { sheetFor = null }
+            }
+        } else {
+            RoutineAskWording.stillWorking(rows, block, learned = true)?.let { w ->
+                AskSheet(block, w, fil) { sheetFor = null }
+            }
         }
     }
 }
@@ -334,6 +341,7 @@ private fun RoutineBody(rows: List<RoutineRowDto>, timing: RoutineTimingDto?, fi
 @Composable
 private fun AskBox(
     rows: List<RoutineRowDto>,
+    timing: RoutineTimingDto?,
     block: String,
     learned: Boolean,
     isNow: Boolean,
@@ -341,9 +349,11 @@ private fun AskBox(
     onWhy: () -> Unit
 ) {
     val night = block == "night"
-    val text = if (night) RoutineAskWording.nightLine(fil) else RoutineAskWording.box(rows, block, learned, fil)
+    val nightWork = if (night) RoutineAskWording.nightWorking(rows, learned, timing) else null
+    val text = if (night) RoutineAskWording.nightLine(nightWork, fil) else RoutineAskWording.box(rows, block, learned, fil)
     text ?: return
-    val canExplain = RoutineAskWording.stillWorking(rows, block, learned) != null
+    val canExplain = if (night) nightWork != null else RoutineAskWording.stillWorking(rows, block, learned) != null
+    val mark = if (night) Color(0xFF2E6B2A) else FamilyColors.WarningText
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
@@ -367,17 +377,61 @@ private fun AskBox(
             Spacer(Modifier.width(8.dp))
             Text(
                 "?",
-                color = FamilyColors.WarningText,
+                color = mark,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .border(1.5.dp, FamilyColors.WarningText, RoundedCornerShape(50))
+                    .border(1.5.dp, mark, RoundedCornerShape(50))
                     .width(22.dp)
                     .padding(vertical = 1.dp)
             )
         }
     }
+}
+
+/** The night's "?": why night is different, and when (if at all) the app asks then. */
+@Composable
+private fun NightSheet(n: SeniorAsk.NightWorking, fil: Boolean, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(RoutineAskWording.nightSheetTitle(fil), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(RoutineAskWording.nightSheetIntro(fil), fontSize = 14.sp, lineHeight = 19.sp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FamilyColors.BlueLightBg)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    val lines = RoutineAskWording.nightSheetLines(n, fil)
+                    lines.forEachIndexed { i, (label, value) ->
+                        val last = i == lines.lastIndex
+                        if (last) HorizontalDivider(color = CardBorder)
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                            Text(
+                                label, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                                fontWeight = if (last) FontWeight.Bold else FontWeight.Normal
+                            )
+                            Text(
+                                value, fontSize = 13.sp, textAlign = TextAlign.End,
+                                fontWeight = if (last) FontWeight.Bold else FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+                Text(RoutineAskWording.nightSheetNote(fil), color = FamilyColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(RoutineAskWording.sheetButton(fil), color = FamilyColors.BlueDark, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 /** The "?" sheet: the working behind one stillness limit, in plain words. */

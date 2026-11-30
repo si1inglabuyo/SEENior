@@ -77,9 +77,28 @@ class SeniorAskTest {
     }
 
     @Test
-    fun nightIsNeverAsked() {
+    fun nightHasNoDaytimeBoxAndSaysWhenItAsks() {
         assertNull(SeniorAsk.ask("night", baseline, plain, napHere = false))
-        assertTrue(SeniorAsk.nightLine(false).startsWith("Not asked while you sleep"))
+        // Senior's own night: usual 3 hr 52 min, night 4 hr 30 min. The night ends long before
+        // the stillness could be extreme, so the app never asks during it.
+        val n = SeniorAsk.nightWorking(13896.0 to 1345.0, null, plain, 4 * 3600L + 1800)!!
+        assertNull(n.limit)
+        assertTrue(SeniorAsk.nightLine(n, false).startsWith("Not asked during your usual sleep"))
+    }
+
+    @Test
+    fun aShortUsualNightCanStillAskAndTheDetectorAgrees() {
+        // Usual night stillness 1 hr (MAD 10 min) in an 8-hour night: an extreme stillness asks.
+        val night = 8 * 3600L
+        val limit = SeniorAsk.nightAskAt("inactivity_duration", 3600.0, 600.0, 2.5, night)!!
+        val ask = { x: Double -> MedianMadDetector.decide("inactivity_duration", x, 3600.0, 600.0, Long.MAX_VALUE / 2, 1.0) { 2.5 }.verdict }
+        assertEquals(MedianMadDetector.Verdict.ASK, ask(limit))
+        assertTrue(ask(limit - 60) != MedianMadDetector.Verdict.ASK)
+        // Later than the daytime gate (2.5 alone asks at about 1 hr 37 min; at night about 2 hr 3 min).
+        assertTrue(limit > MedianMadDetector.limitSeconds("inactivity_duration", 3600.0, 600.0))
+        val n = SeniorAsk.nightWorking(3600.0 to 600.0, null, plain, night)!!
+        assertTrue(SeniorAsk.nightLine(n, false).startsWith("At night the app asks only after about"))
+        assertEquals(n.limit!!, limit, 0.0)
     }
 
     @Test
@@ -104,7 +123,7 @@ class SeniorAskTest {
     fun everyLineHasFilipino() {
         val a = SeniorAsk.ask("morning", baseline, plain, false)!!
         assertTrue(SeniorAsk.line(a, true).startsWith("Magtatanong po ang app"))
-        assertNotNull(SeniorAsk.nightLine(true))
+        assertNotNull(SeniorAsk.nightLine(null, true))
         assertTrue(SeniorAsk.sheetHowItAsks(true, true).contains("barangay"))
         assertEquals("Naiintindihan ko po", SeniorAsk.sheetButton(true))
     }

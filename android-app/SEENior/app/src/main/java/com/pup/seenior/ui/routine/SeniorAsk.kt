@@ -78,9 +78,94 @@ object SeniorAsk {
         return core + if (fil) " Hindi po sa oras ng inyong pag-idlip." else " Not during your nap."
     }
 
-    fun nightLine(fil: Boolean) =
-        if (fil) "Hindi po kayo tatanungin habang natutulog. Nag-aalerto pa rin po ang pagkahulog anumang oras."
-        else "Not asked while you sleep. A fall still raises an alert at any hour."
+    // ---------------------------------------------------------------- night
+
+    /**
+     * The night's working. At night the fuzzy step treats stillness as expected, so only an
+     * extreme reading asks (Medium); [limit] is the stillness at which that first happens, found
+     * by stepping [MedianMadDetector.decide] with full night rest, or null when the senior's night
+     * ends first (stillness is counted from the start of the night, so it can never get there).
+     */
+    data class NightWorking(val usual: Double, val spread: Double, val limit: Double?, val nightSeconds: Long)
+
+    /** Rest expectation for the whole night block (FuzzyRiskClassifier.restExpectation = 1.0 there). */
+    private const val NIGHT_REST = 1.0
+    private const val STEP_SECONDS = 60.0
+
+    /** The first reading of [feature] at which the detector asks at night, within [nightSeconds]. */
+    fun nightAskAt(feature: String, median: Double, mad: Double, gate: Double, nightSeconds: Long): Double? {
+        var x = median
+        while (x <= nightSeconds) {
+            // Stillness alone: the screen is taken as unused, as it would be during sleep.
+            val idle = if (feature == "screen_idle_duration") x.toLong() else Long.MAX_VALUE / 2
+            val v = MedianMadDetector.decide(feature, x, median, mad, idle, NIGHT_REST) { gate }.verdict
+            if (v == MedianMadDetector.Verdict.ASK) return x
+            x += STEP_SECONDS
+        }
+        return null
+    }
+
+    /**
+     * The night working from the stillness and untouched-phone figures (median, MAD) of the
+     * night block. The earlier of the two asks; usual and spread are stillness's. Null without a
+     * stillness figure.
+     */
+    fun nightWorking(
+        still: Pair<Double, Double>?,
+        idle: Pair<Double, Double>?,
+        gates: Map<String, Double>,
+        nightSeconds: Long
+    ): NightWorking? {
+        still ?: return null
+        val floor = SeedBaselineGenerator.MIN_MAD_FLOOR["inactivity_duration"] ?: 1.0
+        val stillAt = nightAskAt("inactivity_duration", still.first, still.second,
+            gates["inactivity"] ?: MedianMadDetector.MODERATE_THRESHOLD, nightSeconds)
+        val idleAt = idle?.let {
+            nightAskAt("screen_idle_duration", it.first, it.second,
+                gates["screen_idle"] ?: MedianMadDetector.MODERATE_THRESHOLD, nightSeconds)
+        }
+        val limit = listOfNotNull(stillAt, idleAt).minOrNull()
+        return NightWorking(still.first, still.second.coerceAtLeast(floor), limit, nightSeconds)
+    }
+
+    /** The same, from the phone's own Baseline rows for the night block. */
+    fun nightWorking(baseline: List<Baseline>, gates: Map<String, Double>, nightSeconds: Long): NightWorking? {
+        fun row(feature: String) = baseline.firstOrNull { it.featureName == feature && it.timeBlock == "night" }
+        return nightWorking(
+            row("inactivity_duration")?.let { it.medianValue to it.madValue },
+            row("screen_idle_duration")?.let { it.medianValue to it.madValue },
+            gates, nightSeconds
+        )
+    }
+
+    /** The night line: never asked during the usual sleep, or only after a long stillness. */
+    fun nightLine(n: NightWorking?, fil: Boolean): String {
+        val limit = n?.limit
+        return when {
+            limit == null && fil -> "Hindi po kayo tatanungin sa karaniwan ninyong tulog. Nag-aalerto pa rin po ang pagkahulog anumang oras."
+            limit == null -> "Not asked during your usual sleep. A fall still raises an alert at any hour."
+            fil -> "Sa gabi, magtatanong lang po ang app pagkalipas ng mga ${d(limit, fil)} na hindi kayo gumagalaw. Nag-aalerto pa rin po ang pagkahulog anumang oras."
+            else -> "At night the app asks only after about ${d(limit, fil)} without moving. A fall still raises an alert at any hour."
+        }
+    }
+
+    fun nightSheetTitle(fil: Boolean) = if (fil) "Bakit iba sa gabi?" else "Why is night different?"
+
+    fun nightSheetIntro(fil: Boolean) =
+        if (fil) "Normal po ang hindi paggalaw habang natutulog, kaya sa gabi mas mahaba ang palugit ng app kaysa sa araw. Ang bilang ay nagsisimula sa simula ng inyong gabi."
+        else "Being still is normal while you sleep, so at night the app gives much more room than during the day. The count starts when your night begins."
+
+    fun nightSheetLines(n: NightWorking, fil: Boolean): List<Pair<String, String>> = listOf(
+        (if (fil) "Karaniwan kayong hindi gumagalaw sa gabi nang" else "You are usually still at night for") to d(n.usual, fil),
+        (if (fil) "Nagbabago ang inyong gabi nang mga" else "Your nights change by about") to d(n.spread, fil),
+        (if (fil) "Haba ng inyong gabi" else "Your night lasts") to d(n.nightSeconds.toDouble(), fil),
+        (if (fil) "Magtatanong ang app pagkalipas ng" else "The app asks after") to
+            (n.limit?.let { d(it, fil) } ?: if (fil) "hindi sa gabi" else "not during the night")
+    )
+
+    fun nightSheetNote(fil: Boolean) =
+        if (fil) "Nag-aalerto pa rin po ang pagkahulog anumang oras, at gumagana ang SOS kahit kailan."
+        else "A fall still raises an alert at any hour, and SOS works at any time."
 
     fun sheetTitle(w: Working, fil: Boolean) =
         if (fil) "Bakit ${d(w.limit, fil)}?" else "Why ${d(w.limit, fil)}?"

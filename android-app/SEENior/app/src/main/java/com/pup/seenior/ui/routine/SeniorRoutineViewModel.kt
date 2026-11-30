@@ -32,7 +32,9 @@ data class UsualBlock(
     val learned: Boolean,
     val times: Times,
     /** When the app asks in this part of the day; null at night. */
-    val ask: SeniorAsk.Ask? = null
+    val ask: SeniorAsk.Ask? = null,
+    /** The night block only: when, if at all, the app asks during the night. */
+    val night: SeniorAsk.NightWorking? = null
 )
 
 /** One part of a particular day (yesterday or today) set beside the usual. */
@@ -125,7 +127,8 @@ class SeniorRoutineViewModel(application: Application) : AndroidViewModel(applic
                 ask = SeniorAsk.ask(
                     w.block, baseline, gates,
                     SeniorAsk.napInWindow(w, onboarding.hasNap, onboarding.napTime)
-                )
+                ),
+                night = if (w.block == "night") SeniorAsk.nightWorking(baseline, gates, w.durationMinutes * 60L) else null
             )
         }
 

@@ -37,6 +37,8 @@ import com.pup.seenior.detection.FalseAlarmTolerance
 import com.pup.seenior.detection.MedianMadDetector
 import com.pup.seenior.ui.routine.SeniorAsk
 import com.pup.seenior.ui.routine.SeniorAskSheet
+import com.pup.seenior.ui.routine.SeniorNightSheet
+import com.pup.seenior.ui.routine.SeniorRoutineModel
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
@@ -111,6 +113,9 @@ class RoutineNowViewModel(application: Application) : AndroidViewModel(applicati
         private set
     var livesAlone by mutableStateOf(false)
         private set
+    /** At night: when, if at all, the app asks during the night; for the night line and its "?". */
+    var night by mutableStateOf<SeniorAsk.NightWorking?>(null)
+        private set
 
     fun refresh() {
         viewModelScope.launch {
@@ -136,6 +141,10 @@ class RoutineNowViewModel(application: Application) : AndroidViewModel(applicati
         val gates = mapOf("inactivity" to gate("inactivity"), "screen_idle" to gate("screen_idle"))
         livesAlone = senior.livingArrangement == com.pup.seenior.ui.onboarding.OnboardingOptions.LIVING_ALONE
         working = SeniorAsk.ask(block, baseline, gates, napHere = false)?.let { it.still ?: it.idle }
+        night = if (block == "night") {
+            SeniorRoutineModel.windows(onboarding.wakeTime, onboarding.sleepTime).firstOrNull { it.block == "night" }
+                ?.let { SeniorAsk.nightWorking(baseline, gates, it.durationMinutes * 60L) }
+        } else null
         return RoutineNow.Inputs(
                 now = now,
                 reading = reading,
@@ -199,12 +208,13 @@ fun RoutineNowCard(onSeeWholeDay: () -> Unit, viewModel: RoutineNowViewModel = v
     ) {
         var showWhy by remember { mutableStateOf(false) }
         val w = viewModel.working
+        val n = viewModel.night.takeIf { state is RoutineNow.State.Night }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 RoutineNowText.title(fil), color = SeniorColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            if (w != null) {
+            if (w != null || n != null) {
                 Text(
                     "?",
                     color = SeniorColors.Green,
@@ -220,7 +230,9 @@ fun RoutineNowCard(onSeeWholeDay: () -> Unit, viewModel: RoutineNowViewModel = v
                 )
             }
         }
-        if (showWhy && w != null) {
+        if (showWhy && n != null) {
+            SeniorNightSheet(n, fil) { showWhy = false }
+        } else if (showWhy && w != null) {
             SeniorAskSheet(window.block, w, viewModel.livesAlone, fil) { showWhy = false }
         }
         Text(
@@ -230,7 +242,7 @@ fun RoutineNowCard(onSeeWholeDay: () -> Unit, viewModel: RoutineNowViewModel = v
         Spacer(Modifier.height(10.dp))
 
         when (state) {
-            is RoutineNow.State.Night -> Message(SeniorAsk.nightLine(fil), night = true)
+            is RoutineNow.State.Night -> Message(SeniorAsk.nightLine(viewModel.night, fil), night = true)
             is RoutineNow.State.Nap -> Message(RoutineNowText.nap(fil), night = true)
             is RoutineNow.State.Live -> LiveBody(state, fil)
             else -> Unit

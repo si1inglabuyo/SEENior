@@ -271,6 +271,7 @@ private fun dayLines(day: Figures, usual: Figures, inProgress: Boolean, fil: Boo
 private fun RoutineTabContent(state: SeniorRoutineState) {
     val fil = state.fil
     var askFor by remember { mutableStateOf<SeniorAsk.Ask?>(null) }
+    var nightFor by remember { mutableStateOf<SeniorAsk.NightWorking?>(null) }
     if (state.usual.isEmpty()) {
         Note(SeniorRoutineText.loading(fil))
         return
@@ -314,7 +315,7 @@ private fun RoutineTabContent(state: SeniorRoutineState) {
                     modifier = Modifier.padding(top = 3.dp)
                 )
                 LineList(usualLines(u.usual, fil))
-                AskBox(u, fil) { askFor = u.ask }
+                AskBox(u, fil) { if (u.window.block == "night") nightFor = u.night else askFor = u.ask }
             }
         }
     }
@@ -323,6 +324,7 @@ private fun RoutineTabContent(state: SeniorRoutineState) {
     askFor?.let { a ->
         (a.still ?: a.idle)?.let { w -> SeniorAskSheet(a.block, w, state.livesAlone, fil) { askFor = null } }
     }
+    nightFor?.let { n -> SeniorNightSheet(n, fil) { nightFor = null } }
 }
 
 /** When the app asks in one part of the day: amber box with a "?", or the green sleep line. */
@@ -332,6 +334,9 @@ private fun AskBox(u: UsualBlock, fil: Boolean, onWhy: () -> Unit) {
     val a = u.ask
     if (!night && a == null) return
     val shape = RoundedCornerShape(10.dp)
+    // Night explains itself too, once there is a night figure to explain.
+    val canExplain = if (night) u.night != null else a != null
+    val mark = if (night) TagKind.OK.fg else TagKind.SOFT.fg
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -339,27 +344,27 @@ private fun AskBox(u: UsualBlock, fil: Boolean, onWhy: () -> Unit) {
             .clip(shape)
             .background(if (night) TagKind.OK.bg else AmberBg)
             .border(1.dp, if (night) TagKind.OK.bg else AmberBorder, shape)
-            .then(if (!night) Modifier.clickable(onClick = onWhy) else Modifier)
+            .then(if (canExplain) Modifier.clickable(onClick = onWhy) else Modifier)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top
     ) {
         Text(
-            if (night || a == null) SeniorAsk.nightLine(fil) else SeniorAsk.line(a, fil),
+            if (night || a == null) SeniorAsk.nightLine(u.night, fil) else SeniorAsk.line(a, fil),
             color = if (night) TagKind.OK.fg else TagKind.SOFT.fg,
             fontSize = 14.sp,
             lineHeight = 19.sp,
             modifier = Modifier.weight(1f)
         )
-        if (!night) {
+        if (canExplain) {
             Spacer(Modifier.width(8.dp))
             Text(
                 "?",
-                color = TagKind.SOFT.fg,
+                color = mark,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .border(1.5.dp, TagKind.SOFT.fg, RoundedCornerShape(50))
+                    .border(1.5.dp, mark, RoundedCornerShape(50))
                     .width(24.dp)
                     .padding(vertical = 1.dp)
             )

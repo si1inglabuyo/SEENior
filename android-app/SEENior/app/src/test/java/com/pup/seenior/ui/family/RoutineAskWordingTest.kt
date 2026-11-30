@@ -61,7 +61,7 @@ class RoutineAskWordingTest {
     fun nightHasNoBoxButASleepLine() {
         assertNull(RoutineAskWording.box(rows, "night", true, false))
         assertNull(RoutineAskWording.stillWorking(rows, "night", true))
-        assertTrue(RoutineAskWording.nightLine(false).startsWith("Not asked while asleep"))
+        assertTrue(RoutineAskWording.nightLine(null, false).startsWith("Not asked during the senior's usual sleep"))
     }
 
     @Test
@@ -103,7 +103,7 @@ class RoutineAskWordingTest {
     fun everyLineHasFilipinoAndNoPronouns() {
         val en = listOf(
             RoutineAskWording.box(rows, "morning", true, false)!!,
-            RoutineAskWording.nightLine(false),
+            RoutineAskWording.nightLine(null, false),
             RoutineAskWording.sheetIntro("morning", false),
             RoutineAskWording.sheetHowItAsks(false),
             RoutineAskWording.sheetWhyAbout(false),
