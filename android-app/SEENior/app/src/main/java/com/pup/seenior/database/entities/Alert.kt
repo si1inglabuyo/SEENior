@@ -118,5 +118,14 @@ data class Alert(
      */
     @ColumnInfo(name = "reading_value") val readingValue: Double? = null,
     @ColumnInfo(name = "usual_value") val usualValue: Double? = null,
-    @ColumnInfo(name = "usual_spread") val usualSpread: Double? = null
+    @ColumnInfo(name = "usual_spread") val usualSpread: Double? = null,
+    /**
+     * For routine alerts: how long the phone had been still, and how long since the screen was
+     * last used, in seconds, when the alert was raised (both clipped as the detector clips them).
+     * Kept so the alert details can say "Last moved" and "Last used the phone" whichever signal
+     * raised it. Local only, never synced; a record, not a rule. Null for other triggers and for
+     * alerts made before migration 14 to 15.
+     */
+    @ColumnInfo(name = "still_seconds") val stillSeconds: Long? = null,
+    @ColumnInfo(name = "idle_seconds") val idleSeconds: Long? = null
 )

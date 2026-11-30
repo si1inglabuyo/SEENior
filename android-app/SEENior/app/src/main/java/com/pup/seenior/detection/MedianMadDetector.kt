@@ -222,7 +222,9 @@ object MedianMadDetector {
                 deviationScore = zScore,
                 readingValue = figures.reading,
                 usualValue = figures.usual,
-                usualSpread = figures.spread
+                usualSpread = figures.spread,
+                stillSeconds = readings["inactivity_duration"]?.toLong(),
+                idleSeconds = readings["screen_idle_duration"]?.toLong()
             )
             created += alert.copy(alertId = alertDao.insert(alert).toInt())
         }

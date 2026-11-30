@@ -145,6 +145,13 @@ fun AlertDetailScreen(
             val said = outcomeAnswer(alert, language)
             val answeredAt = if (alert.status == "self_cancelled") alert.resolvedAt else null
             val happened = buildList {
+                // When she went still and when she last used the phone, above when it asked.
+                lastMovedAt(alert)?.let {
+                    add(Line(AlertDetailText.lastMoved(fil), AlertDetailText.time(it), AlertDetailText.lastMovedNote(fil)))
+                }
+                lastUsedAt(alert)?.let {
+                    add(Line(AlertDetailText.lastUsed(fil), AlertDetailText.time(it), AlertDetailText.lastUsedNote(fil)))
+                }
                 add(Line(AlertDetailText.asked(fil), AlertDetailText.time(alert.triggeredAt)))
                 answeredAt?.let { add(Line(AlertDetailText.answered(fil), AlertDetailText.time(it))) }
                 said?.let { add(Line(AlertDetailText.said(fil), it)) }
@@ -361,7 +368,36 @@ internal fun familyWasTold(alert: Alert): Boolean =
     alert.status == "acknowledged_family" || alert.escalationSteps.contains("escalated_family")
 
 /** The words only this screen uses, English and Filipino. */
+/** The routine triggers that can say when the senior went still or last used the phone. */
+private val ROUTINE = setOf("inactivity", "screen_idle", "movement")
+
+/**
+ * When the phone last sensed movement (or an unlock): the alert's time minus the stillness it
+ * stored. Alerts from before migration 14 to 15 fall back to their own reading when they were a
+ * stillness alert; otherwise there is no figure and no line.
+ */
+internal fun lastMovedAt(alert: Alert): Long? {
+    if (alert.triggerType !in ROUTINE) return null
+    val seconds = alert.stillSeconds
+        ?: alert.readingValue?.takeIf { alert.triggerType == "inactivity" }?.toLong()
+        ?: return null
+    return alert.triggeredAt - seconds * 1000
+}
+
+/** When the screen was last used: the same, from the screen-idle seconds. */
+internal fun lastUsedAt(alert: Alert): Long? {
+    if (alert.triggerType !in ROUTINE) return null
+    val seconds = alert.idleSeconds
+        ?: alert.readingValue?.takeIf { alert.triggerType == "screen_idle" }?.toLong()
+        ?: return null
+    return alert.triggeredAt - seconds * 1000
+}
+
 internal object AlertDetailText {
+    fun lastMoved(fil: Boolean) = if (fil) "Huling gumalaw" else "Last moved"
+    fun lastMovedNote(fil: Boolean) = if (fil) "hindi gumalaw ang phone mula rito" else "phone was still from this time"
+    fun lastUsed(fil: Boolean) = if (fil) "Huling ginamit ang phone" else "Last used the phone"
+    fun lastUsedNote(fil: Boolean) = if (fil) "hindi ginamit ang screen mula rito" else "no screen use from this time"
     fun title(fil: Boolean) = if (fil) "Detalye ng alerto" else "Alert details"
     fun whyHeading(fil: Boolean) = if (fil) "Bakit nagtanong ang phone" else "Why your phone asked"
     fun happenedHeading(fil: Boolean) = if (fil) "Ano ang nangyari" else "What happened"
