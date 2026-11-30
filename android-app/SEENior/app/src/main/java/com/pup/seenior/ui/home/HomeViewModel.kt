@@ -330,10 +330,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            db.alertDao().updateEscalationSteps(
-                alert.alertId,
-                AlertEscalator.selfCancelledSteps(alert.escalationSteps, alert.triggerType, now)
-            )
+            AlertEscalator.writeSelfCancelledSteps(db.alertDao(), alert.alertId, alert.triggerType, now)
             db.alertDao().updateStatus(alert.alertId, "self_cancelled", now)
             // Nothing is owed on it any more, including a queued delivery retry.
             EscalationScheduler.cancel(getApplication(), alert.alertId)

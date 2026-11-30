@@ -481,6 +481,19 @@ object AlertEscalator {
      * The timeline after the senior closes an alert themselves: the `self_cancelled` step, plus
      * [STEP_OUTCOME_PENDING] when this kind of alert asks the question (never SOS).
      */
+    /**
+     * Writes the self-cancel steps onto the stored alert, re-read under the escalation lock.
+     * The prompt holds the copy it was opened with, which can be older than the stored row (a
+     * routine signal that joined it, a family step written meanwhile); building on that copy
+     * would erase those steps (seen 2026-11-30: a joined screen_idle step lost on "I'm safe").
+     */
+    suspend fun writeSelfCancelledSteps(alertDao: AlertDao, alertId: Int, triggerType: String, at: Long) {
+        escalateLock.withLock {
+            val current = alertDao.getById(alertId) ?: return@withLock
+            alertDao.updateEscalationSteps(alertId, selfCancelledSteps(current.escalationSteps, triggerType, at))
+        }
+    }
+
     fun selfCancelledSteps(existing: String, triggerType: String, at: Long): String {
         val closed = appendStep(existing, "self_cancelled", at)
         return if (OutcomeReasons.isAsked(triggerType)) appendStep(closed, STEP_OUTCOME_PENDING, at) else closed

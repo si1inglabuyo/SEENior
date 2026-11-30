@@ -143,10 +143,7 @@ class WellnessPromptViewModel(application: Application) : AndroidViewModel(appli
 
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            db.alertDao().updateEscalationSteps(
-                current.alertId,
-                AlertEscalator.selfCancelledSteps(current.escalationSteps, current.triggerType, now)
-            )
+            AlertEscalator.writeSelfCancelledSteps(db.alertDao(), current.alertId, current.triggerType, now)
             db.alertDao().updateStatus(current.alertId, "self_cancelled", now)
 
             // Tell the cloud, or the alert stays pending in the family app. Swallows its own
@@ -179,10 +176,7 @@ class WellnessPromptViewModel(application: Application) : AndroidViewModel(appli
 
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            db.alertDao().updateEscalationSteps(
-                current.alertId,
-                AlertEscalator.selfCancelledSteps(current.escalationSteps, current.triggerType, now)
-            )
+            AlertEscalator.writeSelfCancelledSteps(db.alertDao(), current.alertId, current.triggerType, now)
             db.alertDao().updateStatus(current.alertId, "self_cancelled", now)
             // Nothing is owed on this alert any more — including any queued delivery retry.
             EscalationScheduler.cancel(getApplication(), current.alertId)
