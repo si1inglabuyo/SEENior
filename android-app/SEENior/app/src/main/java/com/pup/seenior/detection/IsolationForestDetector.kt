@@ -124,7 +124,12 @@ object IsolationForestDetector {
             .maxByOrNull { (_, score) -> score }
             ?: return Outcome.NothingFlagged(scored.size)
 
-        return raise(seniorId, onboarding, alertDao, candidate.first, candidate.second, now)
+        val evidence = MlEvidence.encode(
+            score = candidate.second,
+            features = AggregateFeatures.vector(candidate.first, baselines),
+            trainingRows = trainingRows.size
+        )
+        return raise(seniorId, onboarding, alertDao, candidate.first, candidate.second, evidence, now)
     }
 
     private suspend fun raise(
@@ -133,6 +138,7 @@ object IsolationForestDetector {
         alertDao: AlertDao,
         aggregate: DailyAggregate,
         score: Double,
+        evidence: String,
         now: Long
     ): Outcome {
         val minuteOfDay = FuzzyRiskClassifier.minuteOfDay(now)
@@ -171,7 +177,9 @@ object IsolationForestDetector {
             // Null for this trigger type; the score lives in Daily_Aggregates.isolation_forest_score.
             deviationScore = null,
             status = if (risk == FuzzyRiskClassifier.Risk.LOW) STATUS_LOGGED else "pending",
-            triggeredAt = now
+            triggeredAt = now,
+            // The score and the six figures it judged, so the cloud can show why it flagged.
+            mlEvidence = evidence
         )
 
         val stored = alert.copy(alertId = alertDao.insert(alert).toInt())

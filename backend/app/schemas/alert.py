@@ -7,6 +7,14 @@ from pydantic import BaseModel, Field, model_validator
 from app.db.models import AlertStatus, RiskLevel, TriggerType
 
 
+# Isolation Forest evidence (migration 0032): numbers-only key=value pairs from a fixed set of keys,
+# so it can carry nothing but the score and the six figures.
+ML_EVIDENCE_PATTERN = (
+    r"^(score|thr|rows|move|still|idle|unlock|steps|charging|est)=[0-9]+(\.[0-9]+)?"
+    r"(;(score|thr|rows|move|still|idle|unlock|steps|charging|est)=[0-9]+(\.[0-9]+)?)*$"
+)
+
+
 class AlertCreate(BaseModel):
     senior_sync_id: UUID
     risk_level: RiskLevel
@@ -33,6 +41,8 @@ class AlertCreate(BaseModel):
         max_length=2600,
         pattern=r"^dev=[0-9]{1,3}(\.[0-9]{1,4})?(,[0-9]{1,3}(\.[0-9]{1,4})?){0,255}$",
     )
+    # ml_flag alerts only (migration 0032): the Isolation Forest's score and six figures.
+    ml_evidence: str | None = Field(default=None, max_length=200, pattern=ML_EVIDENCE_PATTERN)
 
 
 class AlertOut(BaseModel):
@@ -133,11 +143,22 @@ class OutcomeRecordCreate(BaseModel):
     cancelled_after_seconds: int | None = Field(default=None, ge=0, le=86400)
     # What the senior typed after choosing "Others" (migration 0029). 120 characters, only with `other`.
     outcome_detail: str | None = Field(default=None, max_length=OUTCOME_DETAIL_MAX)
+    # ml_flag only (migration 0032): the Isolation Forest's score and six figures. Ignored for
+    # any other trigger.
+    ml_evidence: str | None = Field(default=None, max_length=200, pattern=ML_EVIDENCE_PATTERN)
 
     @model_validator(mode="after")
     def _detail_only_for_other(self):
         self.outcome_detail = _clean_detail(self.outcome_reason, self.outcome_detail)
         return self
+
+
+class MlEvidenceUpdate(BaseModel):
+    """An ml_flag's Isolation Forest evidence, sent after its alert or cancelled-alert record
+    already reached the cloud (older flags). Carries the senior's id like AlertCancel."""
+
+    senior_sync_id: UUID
+    ml_evidence: str = Field(max_length=200, pattern=ML_EVIDENCE_PATTERN)
 
 
 class OutcomeRecordOut(BaseModel):

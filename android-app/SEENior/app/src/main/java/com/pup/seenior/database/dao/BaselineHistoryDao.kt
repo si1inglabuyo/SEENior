@@ -27,6 +27,10 @@ interface BaselineHistoryDao {
     @Query("SELECT * FROM Baseline_History WHERE senior_id = :seniorId AND date >= :fromDate ORDER BY date ASC, time_block ASC, feature_name ASC")
     suspend fun since(seniorId: Int, fromDate: String): List<BaselineHistory>
 
+    /** The fingerprint saved for one day, for rebuilding an old Isolation Forest flag's figures. */
+    @Query("SELECT * FROM Baseline_History WHERE senior_id = :seniorId AND date = :date")
+    suspend fun onDate(seniorId: Int, date: String): List<BaselineHistory>
+
     @Query("DELETE FROM Baseline_History WHERE senior_id = :seniorId AND date < :beforeDate")
     suspend fun pruneBefore(seniorId: Int, beforeDate: String)
 }

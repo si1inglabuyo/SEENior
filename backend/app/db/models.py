@@ -332,6 +332,9 @@ class AlertOutcomeRecord(Base):
     cancelled_after_seconds: Mapped[int | None] = mapped_column(nullable=True)
     # The senior's typed reason when the code is `other` (migration 0029).
     outcome_detail: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # ml_flag only (migration 0032): the Isolation Forest's score and the six figures it judged.
+    # Amends this table's "no score" rule (CLAUDE.md section 11, 2026-12-01). See Alert.ml_evidence.
+    ml_evidence: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -518,5 +521,12 @@ class Alert(Base):
     # The senior's typed reason when the code is `other` (migration 0029), 120 characters at most.
     # The one free-text field on an alert; only the team reads it. A record, not a rule.
     outcome_detail: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # ml_flag alerts only (migration 0032): why the Isolation Forest flagged, e.g.
+    # "score=0.6712;thr=0.64;rows=23;move=1.20;still=2.31;idle=0;unlock=0.50;steps=1.80;charging=0".
+    # The score, the threshold, how many usable block-days it trained on, and how many MADs the
+    # block sat on the worrying side of the senior's usual per signal (move/unlock/steps below,
+    # still/idle above). est=1: an older flag rebuilt afterwards. Summary figures for one block,
+    # never readings. A record, not a rule. Null for every other trigger and older rows.
+    ml_evidence: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     senior: Mapped["Senior"] = relationship(back_populates="alerts")

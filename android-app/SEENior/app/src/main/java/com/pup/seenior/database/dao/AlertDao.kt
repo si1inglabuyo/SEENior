@@ -259,6 +259,13 @@ interface AlertDao {
     @Query("UPDATE Alerts SET is_synced = 1 WHERE alert_id = :alertId")
     suspend fun markSynced(alertId: Int)
 
+    /** Every Isolation Forest flag, for sending its evidence to the cloud (and filling it in for old ones). */
+    @Query("SELECT * FROM Alerts WHERE senior_id = :seniorId AND trigger_type = 'ml_flag' ORDER BY triggered_at ASC")
+    suspend fun getMlFlagAlerts(seniorId: Int): List<Alert>
+
+    @Query("UPDATE Alerts SET ml_evidence = :evidence WHERE alert_id = :alertId")
+    suspend fun updateMlEvidence(alertId: Int, evidence: String)
+
     /**
      * Adopts the sync_id the backend minted for this alert. POST /alerts generates its own UUID
      * and ignores the device's, so this is needed to match the two copies later.

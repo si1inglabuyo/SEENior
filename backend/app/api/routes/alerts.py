@@ -36,6 +36,7 @@ from app.schemas.alert import (
     AlertOut,
     AlertOutcome,
     AlertSeverityUpdate,
+    MlEvidenceUpdate,
     OutcomeRecordCreate,
     OutcomeRecordOut,
 )
@@ -305,6 +306,8 @@ async def create_alert(
         fall_evidence=payload.fall_evidence if payload.trigger_type == TriggerType.FALL_PATTERN else None,
         fall_context=payload.fall_context if payload.trigger_type == TriggerType.FALL_PATTERN else None,
         fall_trace=payload.fall_trace if payload.trigger_type == TriggerType.FALL_PATTERN else None,
+        # Only meaningful for an Isolation Forest flag (migration 0032).
+        ml_evidence=payload.ml_evidence if payload.trigger_type == TriggerType.ML_FLAG else None,
     )
 
     # A POST /alerts is always the phone escalating to the family tier, so record that step
@@ -577,11 +580,64 @@ async def record_alert_outcome(
         outcome_reason=payload.outcome_reason,
         cancelled_after_seconds=payload.cancelled_after_seconds,
         outcome_detail=payload.outcome_detail,
+        ml_evidence=payload.ml_evidence if payload.trigger_type == TriggerType.ML_FLAG else None,
     )
     db.add(record)
     await db.commit()
     await db.refresh(record)
     return record
+
+
+@router.patch("/{sync_id}/ml-evidence", status_code=status.HTTP_204_NO_CONTENT)
+async def set_ml_evidence(
+    sync_id: UUID,
+    payload: MlEvidenceUpdate,
+    x_device_key: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """An Isolation Forest flag's evidence, for a flag already in the cloud (migration 0032).
+
+    The flag is either an escalated `alerts` row or, if the senior cancelled it inside the
+    window, an `alert_outcomes` record keyed by the phone's alert id. Only `ml_flag` rows take
+    it. Set once: a retry, or a second value, leaves the first in place. A record, not a rule;
+    nothing in detection or escalation reads it. Device key and both ids, like the other
+    phone-only routes.
+    """
+    result = await db.execute(select(Senior).where(Senior.sync_id == payload.senior_sync_id))
+    senior = result.scalar_one_or_none()
+    if senior is None or senior.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+    check_device_key(senior, x_device_key)
+    await ratelimit.check("ml-evidence", str(payload.senior_sync_id), limit=60, window_seconds=3600)
+
+    alert = (
+        await db.execute(select(Alert).where(Alert.sync_id == sync_id, Alert.senior_id == senior.id))
+    ).scalar_one_or_none()
+    if alert is not None:
+        if alert.trigger_type != TriggerType.ML_FLAG:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Not an Isolation Forest alert")
+        if alert.ml_evidence is None:
+            alert.ml_evidence = payload.ml_evidence
+            await db.commit()
+        return None
+
+    record = (
+        await db.execute(
+            select(AlertOutcomeRecord).where(
+                AlertOutcomeRecord.senior_id == senior.id,
+                AlertOutcomeRecord.alert_sync_id == sync_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if record is None:
+        # One 404 for "no such alert" and "not this senior's", so nothing leaks.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+    if record.trigger_type != TriggerType.ML_FLAG.value:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Not an Isolation Forest alert")
+    if record.ml_evidence is None:
+        record.ml_evidence = payload.ml_evidence
+        await db.commit()
+    return None
 
 
 @router.patch("/{sync_id}/outcome", response_model=AlertOut)

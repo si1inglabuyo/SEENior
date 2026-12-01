@@ -44,7 +44,10 @@ data class CreateAlertRequest(
     // For fall alerts only: the readings behind pre_dev, one distance-from-1-g figure per reading
     // in the 2 s before the drop ("dev=0.0034,..."). Never the axes, orientation or timestamps.
     // The first per-reading series to leave the phone (spec section 11, amended 2026-11-10).
-    val fallTrace: String? = null
+    val fallTrace: String? = null,
+    // For ml_flag alerts only: the Isolation Forest's score and the six figures it judged
+    // (MlEvidence). Summary figures for one block, never readings.
+    val mlEvidence: String? = null
 )
 
 /** Mirrors backend AlertDispatchRequest (family requesting a barangay welfare check). */
@@ -80,7 +83,16 @@ data class RecordOutcomeRequest(
     // Seconds from the alert firing to the senior closing it. For an SOS it tells an instant
     // slip of the finger from a deliberate change of mind.
     val cancelledAfterSeconds: Int? = null,
-    val outcomeDetail: String? = null
+    val outcomeDetail: String? = null,
+    // ml_flag only: the forest's score and six figures (MlEvidence), migration 0032.
+    val mlEvidence: String? = null
+)
+
+/** Mirrors backend MlEvidenceUpdate: an Isolation Forest flag's evidence sent after the alert or
+ *  its cancelled-alert record already reached the cloud (older flags). Set once on the server. */
+data class UpdateMlEvidenceRequest(
+    val seniorSyncId: String,
+    val mlEvidence: String
 )
 
 data class OutcomeRecordDto(

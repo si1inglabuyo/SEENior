@@ -128,6 +128,8 @@ def test_it_carries_nothing_but_the_agreed_fields():
         "senior_sync_id", "alert_sync_id", "trigger_type", "risk_level",
         "time_block", "triggered_at", "outcome_reason", "cancelled_after_seconds",
         "outcome_detail",
+        # ml_flag only, added 2026-12-01 (migration 0032): the Isolation Forest's score and six figures.
+        "ml_evidence",
     }
 
 

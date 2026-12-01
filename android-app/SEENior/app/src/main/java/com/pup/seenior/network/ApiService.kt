@@ -35,6 +35,7 @@ import com.pup.seenior.network.dto.PookDto
 import com.pup.seenior.network.dto.SetPasswordRequest
 import com.pup.seenior.network.dto.TokenDto
 import com.pup.seenior.network.dto.UpdateLocationRequest
+import com.pup.seenior.network.dto.UpdateMlEvidenceRequest
 import com.pup.seenior.network.dto.UpdateOutcomeRequest
 import com.pup.seenior.network.dto.UpdateProfileRequest
 import com.pup.seenior.network.dto.UpdateSeniorRequest
@@ -97,6 +98,14 @@ interface ApiService {
 
     // The senior's "what happened" answer after "I'm safe". A fixed code; set once on the server,
     // so a retry can't overwrite it with a different one.
+    // An ml_flag alert's Isolation Forest evidence, for a flag already in the cloud (as an alert
+    // or a cancelled-alert record). Set once on the server, so a retry is harmless.
+    @PATCH("alerts/{syncId}/ml-evidence")
+    suspend fun updateMlEvidence(
+        @Path("syncId") syncId: String,
+        @Body body: UpdateMlEvidenceRequest
+    )
+
     @PATCH("alerts/{syncId}/outcome")
     suspend fun updateAlertOutcome(
         @Path("syncId") syncId: String,

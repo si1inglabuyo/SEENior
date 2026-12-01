@@ -5,12 +5,14 @@ import android.util.Log
 import com.pup.seenior.database.SeniorAppDatabase
 import com.pup.seenior.database.entities.Alert
 import com.pup.seenior.detection.FallTolerance
+import com.pup.seenior.detection.MlEvidence
 import com.pup.seenior.network.RetrofitClient
 import com.pup.seenior.network.SeniorCloudSync
 import com.pup.seenior.network.dto.CancelAlertRequest
 import com.pup.seenior.network.dto.CreateAlertRequest
 import com.pup.seenior.network.dto.RecordOutcomeRequest
 import com.pup.seenior.network.dto.UpdateLocationRequest
+import com.pup.seenior.network.dto.UpdateMlEvidenceRequest
 import com.pup.seenior.network.dto.UpdateOutcomeRequest
 import com.pup.seenior.network.dto.UpdateSeverityRequest
 import com.pup.seenior.database.dao.AlertDao
@@ -58,6 +60,7 @@ object AlertEscalator {
 
     /** Written once the cloud accepted the senior's "what happened" answer, so a failed send is retryable. */
     private const val STEP_OUTCOME_SYNCED = "outcome_synced"
+    private const val STEP_ML_EVIDENCE_SYNCED = "ml_evidence_synced"
 
     sealed interface Outcome {
         /** The cloud row exists; the family app can see it. */
@@ -255,7 +258,8 @@ object AlertEscalator {
                         fallTolerance = current?.fallTolerance ?: alert.fallTolerance,
                         fallEvidence = current?.fallEvidence ?: alert.fallEvidence,
                         fallContext = current?.fallContext ?: alert.fallContext,
-                        fallTrace = current?.fallTrace ?: alert.fallTrace
+                        fallTrace = current?.fallTrace ?: alert.fallTrace,
+                        mlEvidence = current?.mlEvidence ?: alert.mlEvidence
                     )
                 )
             }
@@ -313,6 +317,51 @@ object AlertEscalator {
         db.alertDao().getAlertsWithOutcome(seniorId)
             .filterNot { hasStep(it, STEP_OUTCOME_SYNCED) }
             .forEach { syncOutcome(db, it.alertId) }
+        // Isolation Forest evidence, after the outcomes so a cancelled flag's record exists first.
+        syncMlEvidence(db, seniorId)
+    }
+
+    /**
+     * Sends each Isolation Forest flag's evidence (score + six figures, [MlEvidence]) to the cloud
+     * row it already has: the `alerts` row if it escalated, or its `alert_outcomes` record if the
+     * senior cancelled it and answered "what happened". A flag that never reached the cloud is
+     * left alone (nothing to attach it to). Flags raised before the `ml_evidence` column get it
+     * rebuilt here first, marked `est=1`. Never throws; the watchdog retries.
+     */
+    suspend fun syncMlEvidence(db: SeniorAppDatabase, seniorId: Int) {
+        for (flag in db.alertDao().getMlFlagAlerts(seniorId)) {
+            if (hasStep(flag, STEP_ML_EVIDENCE_SYNCED)) continue
+            val inCloud = flag.isSynced || hasStep(flag, STEP_OUTCOME_SYNCED)
+            if (!inCloud) continue
+            try {
+                val evidence = flag.mlEvidence ?: rebuildMlEvidence(db, flag)?.also {
+                    db.alertDao().updateMlEvidence(flag.alertId, it)
+                } ?: continue
+                SeniorCloudSync(db).withCachedSyncId { seniorSyncId ->
+                    RetrofitClient.api.updateMlEvidence(flag.syncId, UpdateMlEvidenceRequest(seniorSyncId, evidence))
+                }
+                val latest = db.alertDao().getById(flag.alertId) ?: continue
+                db.alertDao().updateEscalationSteps(
+                    flag.alertId,
+                    appendStep(latest.escalationSteps, STEP_ML_EVIDENCE_SYNCED, System.currentTimeMillis())
+                )
+            } catch (e: Exception) {
+                Log.i(TAG, "ML evidence not delivered for alert ${flag.alertId} (${e.javaClass.simpleName})")
+            }
+        }
+    }
+
+    /** The block the forest scored for [flag], with the fingerprint saved that day; see [MlEvidence.reconstruct]. */
+    private suspend fun rebuildMlEvidence(db: SeniorAppDatabase, flag: Alert): String? {
+        val aggregate = db.dailyAggregateDao()
+            .getMostRecentBefore(flag.seniorId, flag.timeBlock, flag.triggeredAt) ?: return null
+        val day = java.time.Instant.ofEpochMilli(flag.triggeredAt)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        return MlEvidence.reconstruct(
+            aggregate,
+            db.baselineHistoryDao().onDate(flag.seniorId, day),
+            db.baselineDao().getAllBySeniorOnce(flag.seniorId)
+        )
     }
 
     /**
@@ -354,7 +403,8 @@ object AlertEscalator {
                             cancelledAfterSeconds = alert.resolvedAt?.let {
                                 ((it - alert.triggeredAt) / 1000L).coerceIn(0L, 86_400L).toInt()
                             },
-                            outcomeDetail = alert.outcomeDetail
+                            outcomeDetail = alert.outcomeDetail,
+                            mlEvidence = alert.mlEvidence
                         )
                     )
                 }

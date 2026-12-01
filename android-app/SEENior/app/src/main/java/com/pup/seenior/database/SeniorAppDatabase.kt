@@ -43,7 +43,7 @@ import com.pup.seenior.database.entities.SensorData
         SeniorOnboarding::class,
         BaselineHistory::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class SeniorAppDatabase : RoomDatabase() {
@@ -224,13 +224,20 @@ abstract class SeniorAppDatabase : RoomDatabase() {
             }
         }
 
+        /** 15 -> 16: the Isolation Forest's score and six figures on an `ml_flag` alert. Nullable; old flags are filled in later by the sync. */
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Alerts ADD COLUMN ml_evidence TEXT")
+            }
+        }
+
         fun getInstance(context: Context): SeniorAppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     SeniorAppDatabase::class.java,
                     "senior_app.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                     .build().also { INSTANCE = it }
             }
         }

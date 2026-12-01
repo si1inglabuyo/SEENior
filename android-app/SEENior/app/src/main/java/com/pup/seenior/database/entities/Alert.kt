@@ -127,5 +127,13 @@ data class Alert(
      * alerts made before migration 14 to 15.
      */
     @ColumnInfo(name = "still_seconds") val stillSeconds: Long? = null,
-    @ColumnInfo(name = "idle_seconds") val idleSeconds: Long? = null
+    @ColumnInfo(name = "idle_seconds") val idleSeconds: Long? = null,
+    /**
+     * For `ml_flag` only: the Isolation Forest's score and the six figures it judged (see
+     * [com.pup.seenior.detection.MlEvidence]). Summary figures for one block, never readings.
+     * Synced with the alert (`alerts.ml_evidence`) or with the cancelled-alert record
+     * (`alert_outcomes.ml_evidence`), migration 0032. A record, not a rule. Null for other
+     * triggers; older flags get it filled in afterwards, marked `est=1` (migration 15 to 16).
+     */
+    @ColumnInfo(name = "ml_evidence") val mlEvidence: String? = null
 )
