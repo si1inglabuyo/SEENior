@@ -266,6 +266,14 @@ interface AlertDao {
     @Query("UPDATE Alerts SET ml_evidence = :evidence WHERE alert_id = :alertId")
     suspend fun updateMlEvidence(alertId: Int, evidence: String)
 
+    /** The Layer 1 gate in force, kept in step with the score when an open alert is upgraded. */
+    @Query("UPDATE Alerts SET gate_value = :gate WHERE alert_id = :alertId")
+    suspend fun updateGate(alertId: Int, gate: Double)
+
+    /** Median-MAD alerts, for sending their score and figures to the cloud. */
+    @Query("SELECT * FROM Alerts WHERE senior_id = :seniorId AND trigger_type IN ('inactivity', 'movement', 'screen_idle') AND deviation_score IS NOT NULL ORDER BY triggered_at ASC")
+    suspend fun getRoutineAlerts(seniorId: Int): List<Alert>
+
     /**
      * Adopts the sync_id the backend minted for this alert. POST /alerts generates its own UUID
      * and ignores the device's, so this is needed to match the two copies later.

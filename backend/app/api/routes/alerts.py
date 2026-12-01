@@ -38,6 +38,8 @@ from app.schemas.alert import (
     AlertSeverityUpdate,
     MlEvidenceUpdate,
     OutcomeRecordCreate,
+    ROUTINE_TRIGGERS,
+    RoutineEvidenceUpdate,
     OutcomeRecordOut,
 )
 
@@ -308,6 +310,8 @@ async def create_alert(
         fall_trace=payload.fall_trace if payload.trigger_type == TriggerType.FALL_PATTERN else None,
         # Only meaningful for an Isolation Forest flag (migration 0032).
         ml_evidence=payload.ml_evidence if payload.trigger_type == TriggerType.ML_FLAG else None,
+        # Only meaningful for a Median-MAD alert (migration 0033).
+        routine_evidence=payload.routine_evidence if payload.trigger_type.value in ROUTINE_TRIGGERS else None,
     )
 
     # A POST /alerts is always the phone escalating to the family tier, so record that step
@@ -581,6 +585,7 @@ async def record_alert_outcome(
         cancelled_after_seconds=payload.cancelled_after_seconds,
         outcome_detail=payload.outcome_detail,
         ml_evidence=payload.ml_evidence if payload.trigger_type == TriggerType.ML_FLAG else None,
+        routine_evidence=payload.routine_evidence if payload.trigger_type.value in ROUTINE_TRIGGERS else None,
     )
     db.add(record)
     await db.commit()
@@ -636,6 +641,55 @@ async def set_ml_evidence(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Not an Isolation Forest alert")
     if record.ml_evidence is None:
         record.ml_evidence = payload.ml_evidence
+        await db.commit()
+    return None
+
+
+@router.patch("/{sync_id}/routine-evidence", status_code=status.HTTP_204_NO_CONTENT)
+async def set_routine_evidence(
+    sync_id: UUID,
+    payload: RoutineEvidenceUpdate,
+    x_device_key: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """A Layer 1 alert's score and figures, for an alert already in the cloud (migration 0033).
+
+    Same rules as the ml-evidence route: the `alerts` row, else the `alert_outcomes` record keyed
+    by the phone's alert id; Median-MAD triggers only; set once (a severity raise is the only
+    thing that replaces it). A record, not a rule.
+    """
+    result = await db.execute(select(Senior).where(Senior.sync_id == payload.senior_sync_id))
+    senior = result.scalar_one_or_none()
+    if senior is None or senior.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+    check_device_key(senior, x_device_key)
+    await ratelimit.check("routine-evidence", str(payload.senior_sync_id), limit=120, window_seconds=3600)
+
+    alert = (
+        await db.execute(select(Alert).where(Alert.sync_id == sync_id, Alert.senior_id == senior.id))
+    ).scalar_one_or_none()
+    if alert is not None:
+        if alert.trigger_type.value not in ROUTINE_TRIGGERS:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Not a routine alert")
+        if alert.routine_evidence is None:
+            alert.routine_evidence = payload.routine_evidence
+            await db.commit()
+        return None
+
+    record = (
+        await db.execute(
+            select(AlertOutcomeRecord).where(
+                AlertOutcomeRecord.senior_id == senior.id,
+                AlertOutcomeRecord.alert_sync_id == sync_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+    if record.trigger_type not in ROUTINE_TRIGGERS:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Not a routine alert")
+    if record.routine_evidence is None:
+        record.routine_evidence = payload.routine_evidence
         await db.commit()
     return None
 
@@ -718,6 +772,9 @@ async def update_alert_severity(
 
     previous = alert.risk_level.value
     alert.risk_level = payload.risk_level
+    # The score that earned the new level replaces the old one (migration 0033).
+    if payload.routine_evidence is not None and alert.trigger_type.value in ROUTINE_TRIGGERS:
+        alert.routine_evidence = payload.routine_evidence
     append_step(alert, "severity_raised", was=previous, now=payload.risk_level.value)
     await db.commit()
     await db.refresh(alert)

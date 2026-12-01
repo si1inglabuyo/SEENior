@@ -335,6 +335,8 @@ class AlertOutcomeRecord(Base):
     # ml_flag only (migration 0032): the Isolation Forest's score and the six figures it judged.
     # Amends this table's "no score" rule (CLAUDE.md section 11, 2026-12-01). See Alert.ml_evidence.
     ml_evidence: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Median-MAD triggers only (migration 0033): the score and figures. See Alert.routine_evidence.
+    routine_evidence: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -528,5 +530,11 @@ class Alert(Base):
     # still/idle above). est=1: an older flag rebuilt afterwards. Summary figures for one block,
     # never readings. A record, not a rule. Null for every other trigger and older rows.
     ml_evidence: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Median-MAD alerts only (inactivity / movement / screen_idle, migration 0033): the number
+    # behind Medium/High, e.g. "z=2.84;gate=2.50;value=4320;usual=1800;mad=600": the Modified
+    # Z-Score, the trigger gate in force, the reading, the senior's usual for that block and its
+    # spread (seconds for stillness and screen idle, 0-1 for movement). Follows a severity raise.
+    # One summary line, never readings. A record, not a rule. Null for other triggers.
+    routine_evidence: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     senior: Mapped["Senior"] = relationship(back_populates="alerts")

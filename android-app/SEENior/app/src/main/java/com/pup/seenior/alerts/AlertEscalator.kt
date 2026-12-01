@@ -6,6 +6,7 @@ import com.pup.seenior.database.SeniorAppDatabase
 import com.pup.seenior.database.entities.Alert
 import com.pup.seenior.detection.FallTolerance
 import com.pup.seenior.detection.MlEvidence
+import com.pup.seenior.detection.RoutineEvidence
 import com.pup.seenior.network.RetrofitClient
 import com.pup.seenior.network.SeniorCloudSync
 import com.pup.seenior.network.dto.CancelAlertRequest
@@ -13,6 +14,7 @@ import com.pup.seenior.network.dto.CreateAlertRequest
 import com.pup.seenior.network.dto.RecordOutcomeRequest
 import com.pup.seenior.network.dto.UpdateLocationRequest
 import com.pup.seenior.network.dto.UpdateMlEvidenceRequest
+import com.pup.seenior.network.dto.UpdateRoutineEvidenceRequest
 import com.pup.seenior.network.dto.UpdateOutcomeRequest
 import com.pup.seenior.network.dto.UpdateSeverityRequest
 import com.pup.seenior.database.dao.AlertDao
@@ -61,6 +63,7 @@ object AlertEscalator {
     /** Written once the cloud accepted the senior's "what happened" answer, so a failed send is retryable. */
     private const val STEP_OUTCOME_SYNCED = "outcome_synced"
     private const val STEP_ML_EVIDENCE_SYNCED = "ml_evidence_synced"
+    private const val STEP_ROUTINE_EVIDENCE_SYNCED = "routine_evidence_synced"
 
     sealed interface Outcome {
         /** The cloud row exists; the family app can see it. */
@@ -259,7 +262,8 @@ object AlertEscalator {
                         fallEvidence = current?.fallEvidence ?: alert.fallEvidence,
                         fallContext = current?.fallContext ?: alert.fallContext,
                         fallTrace = current?.fallTrace ?: alert.fallTrace,
-                        mlEvidence = current?.mlEvidence ?: alert.mlEvidence
+                        mlEvidence = current?.mlEvidence ?: alert.mlEvidence,
+                        routineEvidence = RoutineEvidence.encode(current ?: alert)
                     )
                 )
             }
@@ -319,6 +323,36 @@ object AlertEscalator {
             .forEach { syncOutcome(db, it.alertId) }
         // Isolation Forest evidence, after the outcomes so a cancelled flag's record exists first.
         syncMlEvidence(db, seniorId)
+        // And the Layer 1 score behind each routine alert's Medium/High.
+        syncRoutineEvidence(db, seniorId)
+    }
+
+    /**
+     * Sends each Median-MAD alert's score, gate and figures ([RoutineEvidence]) to the cloud row
+     * it already has (the `alerts` row, or its `alert_outcomes` record), the same way as
+     * [syncMlEvidence]. Older alerts are sent only from the pilot start
+     * ([RoutineEvidence.backfillable]); earlier scores may be on the pre-0.6745 scale. Never
+     * throws; the watchdog retries.
+     */
+    suspend fun syncRoutineEvidence(db: SeniorAppDatabase, seniorId: Int) {
+        for (alert in db.alertDao().getRoutineAlerts(seniorId)) {
+            if (hasStep(alert, STEP_ROUTINE_EVIDENCE_SYNCED)) continue
+            if (!(alert.isSynced || hasStep(alert, STEP_OUTCOME_SYNCED))) continue
+            if (!RoutineEvidence.backfillable(alert)) continue
+            val evidence = RoutineEvidence.encode(alert) ?: continue
+            try {
+                SeniorCloudSync(db).withCachedSyncId { seniorSyncId ->
+                    RetrofitClient.api.updateRoutineEvidence(alert.syncId, UpdateRoutineEvidenceRequest(seniorSyncId, evidence))
+                }
+                val latest = db.alertDao().getById(alert.alertId) ?: continue
+                db.alertDao().updateEscalationSteps(
+                    alert.alertId,
+                    appendStep(latest.escalationSteps, STEP_ROUTINE_EVIDENCE_SYNCED, System.currentTimeMillis())
+                )
+            } catch (e: Exception) {
+                Log.i(TAG, "Routine evidence not delivered for alert ${alert.alertId} (${e.javaClass.simpleName})")
+            }
+        }
     }
 
     /**
@@ -404,7 +438,8 @@ object AlertEscalator {
                                 ((it - alert.triggeredAt) / 1000L).coerceIn(0L, 86_400L).toInt()
                             },
                             outcomeDetail = alert.outcomeDetail,
-                            mlEvidence = alert.mlEvidence
+                            mlEvidence = alert.mlEvidence,
+                            routineEvidence = RoutineEvidence.encode(alert)
                         )
                     )
                 }
@@ -434,7 +469,7 @@ object AlertEscalator {
             SeniorCloudSync(db).withCachedSyncId { seniorSyncId ->
                 RetrofitClient.api.updateAlertSeverity(
                     alert.syncId,
-                    UpdateSeverityRequest(seniorSyncId, alert.riskLevel)
+                    UpdateSeverityRequest(seniorSyncId, alert.riskLevel, RoutineEvidence.encode(alert))
                 )
             }
             db.alertDao().updateEscalationSteps(

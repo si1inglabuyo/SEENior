@@ -135,5 +135,12 @@ data class Alert(
      * (`alert_outcomes.ml_evidence`), migration 0032. A record, not a rule. Null for other
      * triggers; older flags get it filled in afterwards, marked `est=1` (migration 15 to 16).
      */
-    @ColumnInfo(name = "ml_evidence") val mlEvidence: String? = null
+    @ColumnInfo(name = "ml_evidence") val mlEvidence: String? = null,
+    /**
+     * For Median-MAD alerts only: the trigger gate in force when the alert was raised (2.5, or
+     * higher where [com.pup.seenior.detection.FalseAlarmTolerance] raised it). Sent with the
+     * score in [com.pup.seenior.detection.RoutineEvidence]. Null for other triggers and for
+     * alerts made before migration 16 to 17. A record, not a rule.
+     */
+    @ColumnInfo(name = "gate_value") val gateValue: Double? = null
 )

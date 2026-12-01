@@ -47,7 +47,9 @@ data class CreateAlertRequest(
     val fallTrace: String? = null,
     // For ml_flag alerts only: the Isolation Forest's score and the six figures it judged
     // (MlEvidence). Summary figures for one block, never readings.
-    val mlEvidence: String? = null
+    val mlEvidence: String? = null,
+    // For Median-MAD alerts only: the score, gate, reading and usual (RoutineEvidence).
+    val routineEvidence: String? = null
 )
 
 /** Mirrors backend AlertDispatchRequest (family requesting a barangay welfare check). */
@@ -85,7 +87,16 @@ data class RecordOutcomeRequest(
     val cancelledAfterSeconds: Int? = null,
     val outcomeDetail: String? = null,
     // ml_flag only: the forest's score and six figures (MlEvidence), migration 0032.
-    val mlEvidence: String? = null
+    val mlEvidence: String? = null,
+    // Median-MAD alerts only: score, gate, reading and usual (RoutineEvidence), migration 0033.
+    val routineEvidence: String? = null
+)
+
+/** Mirrors backend RoutineEvidenceUpdate: a Layer 1 alert's score and figures, sent after the
+ *  alert or its cancelled-alert record already reached the cloud. Set once on the server. */
+data class UpdateRoutineEvidenceRequest(
+    val seniorSyncId: String,
+    val routineEvidence: String
 )
 
 /** Mirrors backend MlEvidenceUpdate: an Isolation Forest flag's evidence sent after the alert or
@@ -104,7 +115,9 @@ data class OutcomeRecordDto(
  *  upwards. Carries the senior's id like [CancelAlertRequest]. */
 data class UpdateSeverityRequest(
     val seniorSyncId: String,
-    val riskLevel: String
+    val riskLevel: String,
+    // The upgraded score and figures, so the cloud's number matches the new level.
+    val routineEvidence: String? = null
 )
 
 /** Mirrors backend AlertLocationUpdate: a fix that arrived after the alert was posted.

@@ -130,6 +130,8 @@ def test_it_carries_nothing_but_the_agreed_fields():
         "outcome_detail",
         # ml_flag only, added 2026-12-01 (migration 0032): the Isolation Forest's score and six figures.
         "ml_evidence",
+        # Median-MAD triggers only, added 2026-12-01 (migration 0033): score, gate and figures.
+        "routine_evidence",
     }
 
 

@@ -36,6 +36,7 @@ import com.pup.seenior.network.dto.SetPasswordRequest
 import com.pup.seenior.network.dto.TokenDto
 import com.pup.seenior.network.dto.UpdateLocationRequest
 import com.pup.seenior.network.dto.UpdateMlEvidenceRequest
+import com.pup.seenior.network.dto.UpdateRoutineEvidenceRequest
 import com.pup.seenior.network.dto.UpdateOutcomeRequest
 import com.pup.seenior.network.dto.UpdateProfileRequest
 import com.pup.seenior.network.dto.UpdateSeniorRequest
@@ -104,6 +105,13 @@ interface ApiService {
     suspend fun updateMlEvidence(
         @Path("syncId") syncId: String,
         @Body body: UpdateMlEvidenceRequest
+    )
+
+    // A Layer 1 alert's score, gate and figures, for an alert already in the cloud. Set once.
+    @PATCH("alerts/{syncId}/routine-evidence")
+    suspend fun updateRoutineEvidence(
+        @Path("syncId") syncId: String,
+        @Body body: UpdateRoutineEvidenceRequest
     )
 
     @PATCH("alerts/{syncId}/outcome")

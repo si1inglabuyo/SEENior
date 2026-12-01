@@ -15,6 +15,14 @@ ML_EVIDENCE_PATTERN = (
 )
 
 
+# Layer 1 evidence (migration 0033): numbers-only key=value pairs from a fixed set of keys.
+ROUTINE_EVIDENCE_PATTERN = (
+    r"^(z|gate|value|usual|mad)=[0-9]+(\.[0-9]+)?"
+    r"(;(z|gate|value|usual|mad)=[0-9]+(\.[0-9]+)?)*$"
+)
+ROUTINE_TRIGGERS = {"inactivity", "movement", "screen_idle"}
+
+
 class AlertCreate(BaseModel):
     senior_sync_id: UUID
     risk_level: RiskLevel
@@ -43,6 +51,8 @@ class AlertCreate(BaseModel):
     )
     # ml_flag alerts only (migration 0032): the Isolation Forest's score and six figures.
     ml_evidence: str | None = Field(default=None, max_length=200, pattern=ML_EVIDENCE_PATTERN)
+    # Median-MAD alerts only (migration 0033): score, gate, reading, usual and spread.
+    routine_evidence: str | None = Field(default=None, max_length=200, pattern=ROUTINE_EVIDENCE_PATTERN)
 
 
 class AlertOut(BaseModel):
@@ -146,6 +156,8 @@ class OutcomeRecordCreate(BaseModel):
     # ml_flag only (migration 0032): the Isolation Forest's score and six figures. Ignored for
     # any other trigger.
     ml_evidence: str | None = Field(default=None, max_length=200, pattern=ML_EVIDENCE_PATTERN)
+    # Median-MAD triggers only (migration 0033). Ignored for any other trigger.
+    routine_evidence: str | None = Field(default=None, max_length=200, pattern=ROUTINE_EVIDENCE_PATTERN)
 
     @model_validator(mode="after")
     def _detail_only_for_other(self):
@@ -159,6 +171,14 @@ class MlEvidenceUpdate(BaseModel):
 
     senior_sync_id: UUID
     ml_evidence: str = Field(max_length=200, pattern=ML_EVIDENCE_PATTERN)
+
+
+class RoutineEvidenceUpdate(BaseModel):
+    """A Layer 1 alert's score and figures, sent after its alert or cancelled-alert record already
+    reached the cloud (older alerts). Carries the senior's id like AlertCancel."""
+
+    senior_sync_id: UUID
+    routine_evidence: str = Field(max_length=200, pattern=ROUTINE_EVIDENCE_PATTERN)
 
 
 class OutcomeRecordOut(BaseModel):
@@ -176,6 +196,8 @@ class AlertSeverityUpdate(BaseModel):
 
     senior_sync_id: UUID
     risk_level: RiskLevel
+    # The upgraded score and figures (migration 0033), so the cloud's number matches the level.
+    routine_evidence: str | None = Field(default=None, max_length=200, pattern=ROUTINE_EVIDENCE_PATTERN)
 
 
 class AlertLocationUpdate(BaseModel):

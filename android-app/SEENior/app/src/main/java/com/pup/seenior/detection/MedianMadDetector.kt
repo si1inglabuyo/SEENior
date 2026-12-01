@@ -190,6 +190,7 @@ object MedianMadDetector {
                     if (raises) {
                         alertDao.updateSeverity(active.alertId, risk.stored, zScore)
                         alertDao.updateReading(active.alertId, figures.reading, figures.usual, figures.spread)
+                        if (!decision.gate.isNaN()) alertDao.updateGate(active.alertId, decision.gate)
                         // Reported so the cloud copy can be corrected.
                         upgraded += active.alertId
                     }
@@ -223,6 +224,8 @@ object MedianMadDetector {
                 readingValue = figures.reading,
                 usualValue = figures.usual,
                 usualSpread = figures.spread,
+                // The gate this reading had to clear, sent to the cloud with the score.
+                gateValue = decision.gate.takeIf { !it.isNaN() },
                 stillSeconds = readings["inactivity_duration"]?.toLong(),
                 idleSeconds = readings["screen_idle_duration"]?.toLong()
             )
