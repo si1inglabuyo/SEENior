@@ -91,7 +91,8 @@ class AlertCancel(BaseModel):
 
 
 OutcomeReason = Literal[
-    "phone_dropped", "fell_fine", "unused_fine", "left_behind_fine", "sos_cancelled", "other"
+    "phone_dropped", "fell_fine", "unused_fine", "left_behind_fine", "sos_cancelled", "other",
+    "no_answer_safe", "no_answer_phone_use",
 ]
 
 # Which codes make sense for which alert. The phone only offers the right set, so this is the
@@ -100,6 +101,12 @@ FALL_OUTCOMES = {"phone_dropped", "fell_fine", "other"}
 ANOMALY_OUTCOMES = {"unused_fine", "left_behind_fine", "other"}
 # An SOS is never asked a question; the phone records a cancelled one by itself (migration 0028).
 SOS_OUTCOMES = {"sos_cancelled"}
+# Not answers: an older alert the senior closed before the phone asked "what happened" (before
+# v1.71/v1.72), sent afterwards so the pilot's cancelled prompts can be counted (2026-12-01).
+# `no_answer_safe` = closed with "I'm safe"; `no_answer_phone_use` = closed by the senior unlocking
+# the phone (local status auto_cleared). Only the record route takes them, never for an SOS, and
+# never as an answer on an escalated alert (the PATCH route's sets leave them out).
+UNANSWERED_OUTCOMES = {"no_answer_safe", "no_answer_phone_use"}
 
 
 OUTCOME_DETAIL_MAX = 120

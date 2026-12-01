@@ -321,6 +321,8 @@ object AlertEscalator {
         db.alertDao().getAlertsWithOutcome(seniorId)
             .filterNot { hasStep(it, STEP_OUTCOME_SYNCED) }
             .forEach { syncOutcome(db, it.alertId) }
+        // Older prompts closed with no answer (before v1.71) or by unlocking the phone.
+        syncUnansweredOutcomes(db, seniorId)
         // Isolation Forest evidence, after the outcomes so a cancelled flag's record exists first.
         syncMlEvidence(db, seniorId)
         // And the Layer 1 score behind each routine alert's Medium/High.
@@ -394,6 +396,53 @@ object AlertEscalator {
             db.baselineHistoryDao().onDate(flag.seniorId, day),
             db.baselineDao().getAllBySeniorOnce(flag.seniorId)
         )
+    }
+
+    /**
+     * Sends a record of every prompt the senior closed on the phone that the cloud never heard
+     * about and that has no "what happened" answer (decided 2026-12-01, so the pilot's replay can
+     * be checked against what the phone really asked). Two kinds: closed with "I'm safe" before the
+     * question existed (v1.71) → `no_answer_safe`; closed by the senior unlocking the phone
+     * (`auto_cleared`) → `no_answer_phone_use`. Same record and same fields as [syncOutcome]'s
+     * cancelled-alert path (when it fired, type, risk level, time block, seconds to close, and the
+     * score, `old=1` before 2026-11-16 as [RoutineEvidence.encode] marks it); no location, fall evidence, trace or steps, and
+     * nobody is notified. SOS is never sent. The server allows 60 records an hour per senior, so a
+     * long backlog goes over several watchdog runs. Never throws.
+     */
+    suspend fun syncUnansweredOutcomes(db: SeniorAppDatabase, seniorId: Int) {
+        for (alert in db.alertDao().getUnansweredClosedAlerts(seniorId)) {
+            if (hasStep(alert, STEP_OUTCOME_SYNCED)) continue
+            val code = if (alert.status == "auto_cleared") "no_answer_phone_use" else "no_answer_safe"
+            try {
+                SeniorCloudSync(db).withCachedSyncId { seniorSyncId ->
+                    RetrofitClient.api.recordAlertOutcome(
+                        RecordOutcomeRequest(
+                            seniorSyncId = seniorSyncId,
+                            alertSyncId = alert.syncId,
+                            triggerType = alert.triggerType,
+                            riskLevel = alert.riskLevel,
+                            timeBlock = alert.timeBlock,
+                            triggeredAt = Instant.ofEpochMilli(alert.triggeredAt).toString(),
+                            outcomeReason = code,
+                            cancelledAfterSeconds = alert.resolvedAt?.let {
+                                ((it - alert.triggeredAt) / 1000L).coerceIn(0L, 86_400L).toInt()
+                            },
+                            outcomeDetail = null,
+                            mlEvidence = alert.mlEvidence,
+                            routineEvidence = RoutineEvidence.encode(alert)
+                        )
+                    )
+                }
+                val latest = db.alertDao().getById(alert.alertId) ?: continue
+                db.alertDao().updateEscalationSteps(
+                    alert.alertId,
+                    appendStep(latest.escalationSteps, STEP_OUTCOME_SYNCED, System.currentTimeMillis())
+                )
+            } catch (e: Exception) {
+                Log.i(TAG, "Unanswered record not delivered for alert ${alert.alertId} (${e.javaClass.simpleName})")
+                return  // offline or rate-limited: the next watchdog run carries on
+            }
+        }
     }
 
     /**

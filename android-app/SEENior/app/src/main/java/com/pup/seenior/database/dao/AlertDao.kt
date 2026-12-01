@@ -256,6 +256,23 @@ interface AlertDao {
     )
     suspend fun getAlertsWithOutcome(seniorId: Int): List<Alert>
 
+    /**
+     * Prompts the senior closed on the phone that the cloud never heard about and that carry no
+     * "what happened" answer: closed with "I'm safe" before the question existed (v1.71), or by
+     * the senior unlocking the phone (`auto_cleared`). Alerts still waiting for their answer
+     * (`outcome_pending`) are left out, and so is SOS. See AlertEscalator.syncUnansweredOutcomes.
+     */
+    @Query(
+        """
+        SELECT * FROM Alerts
+        WHERE senior_id = :seniorId AND is_synced = 0 AND outcome_reason IS NULL
+          AND status IN ('self_cancelled', 'auto_cleared') AND trigger_type != 'sos'
+          AND escalation_steps NOT LIKE '%"outcome_pending"%'
+        ORDER BY triggered_at ASC
+        """
+    )
+    suspend fun getUnansweredClosedAlerts(seniorId: Int): List<Alert>
+
     @Query("UPDATE Alerts SET is_synced = 1 WHERE alert_id = :alertId")
     suspend fun markSynced(alertId: Int)
 

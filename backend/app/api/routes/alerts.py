@@ -29,6 +29,7 @@ from app.schemas.alert import (
     ANOMALY_OUTCOMES,
     FALL_OUTCOMES,
     SOS_OUTCOMES,
+    UNANSWERED_OUTCOMES,
     AlertCancel,
     AlertCreate,
     AlertDispatchRequest,
@@ -553,6 +554,8 @@ async def record_alert_outcome(
         allowed = FALL_OUTCOMES
     else:
         allowed = ANOMALY_OUTCOMES
+    if payload.trigger_type != TriggerType.SOS:
+        allowed = allowed | UNANSWERED_OUTCOMES  # an older prompt, closed before the question existed
     if payload.outcome_reason not in allowed:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

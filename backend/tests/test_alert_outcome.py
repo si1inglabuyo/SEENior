@@ -244,3 +244,29 @@ def test_the_record_route_refuses_a_typed_reason_with_a_fixed_code():
             senior_sync_id=uuid4(), alert_sync_id=uuid4(), trigger_type="fall_pattern",
             risk_level="high", time_block="night", outcome_reason="fell_fine", outcome_detail="x",
         )
+
+
+# ---- Older prompts closed before the "what happened" question existed (2026-12-01) -----------
+
+from app.schemas.alert import UNANSWERED_OUTCOMES  # noqa: E402
+
+
+@pytest.mark.parametrize("trigger", ["inactivity", "movement", "screen_idle", "charging", "ml_flag", "fall_pattern"])
+@pytest.mark.parametrize("code", sorted(UNANSWERED_OUTCOMES))
+def test_an_older_prompt_with_no_answer_is_recorded(monkeypatch, trigger, code):
+    out, added, db = _record(monkeypatch, trigger, code)
+    assert len(added) == 1 and added[0].outcome_reason == code
+
+
+@pytest.mark.parametrize("code", sorted(UNANSWERED_OUTCOMES))
+def test_a_no_answer_code_is_never_taken_for_an_sos(monkeypatch, code):
+    with pytest.raises(HTTPException) as e:
+        _record(monkeypatch, "sos", code)
+    assert e.value.status_code == 422
+
+
+@pytest.mark.parametrize("code", sorted(UNANSWERED_OUTCOMES))
+def test_a_no_answer_code_is_never_an_answer_on_an_escalated_alert(monkeypatch, code):
+    with pytest.raises(HTTPException) as e:
+        _report(monkeypatch, _alert(TriggerType.INACTIVITY), code)
+    assert e.value.status_code == 422
