@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Enum, Float, ForeignKey, JSON, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Enum, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -392,6 +392,29 @@ class IsolationForestScore(Base):
     # Worked out afterwards against that night's baseline copy, not saved at scoring time.
     features_estimated: Mapped[bool] = mapped_column(default=False, server_default="false")
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class TrainingRun(Base):
+    """One nightly Isolation Forest training run from the phone (migration 0036).
+
+    The seed is the training time in epoch milliseconds, the same value the phone passed to
+    `IsolationForest.train`, so a forest can be rebuilt from the cloud inputs. The trees
+    themselves are never stored. Only the seed, the row count and the model version are kept.
+    Per-run metadata, not behavioural data. Deleted with the senior's account.
+    Nothing in detection or escalation reads it.
+    """
+
+    __tablename__ = "ml_training_runs"
+    __table_args__ = (
+        UniqueConstraint("senior_id", "seed", name="uq_training_run_seed"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    senior_id: Mapped[int] = mapped_column(ForeignKey("seniors.id"), index=True)
+    seed: Mapped[int] = mapped_column(BigInteger)
+    training_rows: Mapped[int] = mapped_column(Integer)
+    model_version: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class DailyAggregateRow(Base):

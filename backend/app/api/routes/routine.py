@@ -30,6 +30,7 @@ from app.db.models import (
     RoutineTiming as RoutineTimingRow,
     SamplingDay,
     Senior,
+    TrainingRun,
     User,
     UserRole,
 )
@@ -37,6 +38,7 @@ from app.db.session import get_db
 from app.schemas.daily_aggregate import DAILY_AGGREGATE_DAYS, DailyAggregateSync
 from app.schemas.isolation_forest import IF_DAYS, IsolationForestSync
 from app.schemas.sampling import SAMPLING_DAYS, SamplingOut, SamplingSync
+from app.schemas.training_run import TrainingRunSync
 from app.schemas.routine import (
     HISTORY_DAYS,
     RoutineTiming,
@@ -406,6 +408,44 @@ async def sync_isolation_forest(
     )
     await db.commit()
     return SamplingOut(stored=len(rows))
+
+
+@router.put("/{sync_id}/training-runs", response_model=SamplingOut)
+async def sync_training_runs(
+    payload: TrainingRunSync,
+    senior: Senior = Depends(get_authenticated_senior),
+    db: AsyncSession = Depends(get_db),
+) -> SamplingOut:
+    """Stores each nightly Isolation Forest training run's seed, row count and model version
+    (migration 0036), so past forests can be rebuilt from the cloud.
+
+    Each run is written once: a seed already stored is left as it is, so a repeated backfill does
+    no harm. Nothing is deleted here; runs go when the senior's account is deleted. Nothing in
+    detection or escalation reads it. No JWT; the phone proves itself with its device key.
+    """
+    if senior.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Senior not found")
+
+    # One seed can appear twice in a single upload only if the phone sent it twice; keep the first.
+    runs = {}
+    for run in payload.runs:
+        runs.setdefault(run.seed, run)
+    if runs:
+        stmt = pg_insert(TrainingRun).values(
+            [
+                dict(
+                    senior_id=senior.id,
+                    seed=run.seed,
+                    training_rows=run.training_rows,
+                    model_version=run.model_version,
+                )
+                for run in runs.values()
+            ]
+        )
+        stmt = stmt.on_conflict_do_nothing(constraint="uq_training_run_seed")
+        await db.execute(stmt)
+    await db.commit()
+    return SamplingOut(stored=len(runs))
 
 
 @router.put("/{sync_id}/daily-aggregates", response_model=SamplingOut)

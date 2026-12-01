@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_authenticated_senior, require_role
 from app.api.routes.contacts import MAX_FAMILY_CONTACTS_PER_SENIOR, SENIOR_CONTACT_LIMIT
 from app.core import device_key, ratelimit
-from app.db.models import Alert, AlertOutcomeRecord, AlertStatus, DailyAggregateRow, IsolationForestScore, SamplingDay, Contact, ContactType, Pook, RoutineBaseline, RoutineBaselineHistory, RoutineTiming, Senior, SeniorStatus, UnlinkActor, User, UserRole
+from app.db.models import Alert, AlertOutcomeRecord, AlertStatus, DailyAggregateRow, IsolationForestScore, SamplingDay, Contact, ContactType, Pook, RoutineBaseline, RoutineBaselineHistory, RoutineTiming, Senior, SeniorStatus, TrainingRun, UnlinkActor, User, UserRole
 from app.db.session import get_db
 from app.schemas.contact import InviteCodeOut
 from app.schemas.senior import (
@@ -181,6 +181,8 @@ async def delete_senior(
     await db.execute(delete(IsolationForestScore).where(IsolationForestScore.senior_id == senior.id))
     # And the per-day summaries the fingerprint is learned from (migration 0035).
     await db.execute(delete(DailyAggregateRow).where(DailyAggregateRow.senior_id == senior.id))
+    # And the nightly training runs (seed, row count, model version) behind each forest (migration 0036).
+    await db.execute(delete(TrainingRun).where(TrainingRun.senior_id == senior.id))
     # Likewise the per-reading movement series kept with each fall alert (migration 0023). The
     # alert rows stay for audit; only the series goes.
     await db.execute(update(Alert).where(Alert.senior_id == senior.id).values(fall_trace=None))
