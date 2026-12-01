@@ -173,6 +173,12 @@ data class IsolationForestScoreDto(
 
 data class IsolationForestSyncRequest(val scores: List<IsolationForestScoreDto>)
 
+/** Mirrors backend TrainingRunIn: one nightly Isolation Forest training run (migration 0036).
+ *  The seed is the training time in epoch milliseconds, the value the forest was trained with. */
+data class TrainingRunDto(val seed: Long, val trainingRows: Int, val modelVersion: String)
+
+data class TrainingRunSyncRequest(val runs: List<TrainingRunDto>)
+
 /** Mirrors backend DailyAggregateIn: one block-day of the phone's `Daily_Aggregates`, the figures
  *  the Routine Fingerprint is learned from. Durations in seconds. */
 data class DailyAggregateDto(

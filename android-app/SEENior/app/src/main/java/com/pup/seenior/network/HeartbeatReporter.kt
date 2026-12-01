@@ -57,6 +57,8 @@ object HeartbeatReporter {
         SamplingSyncer.syncIfChanged(app, db)
         // Isolation Forest scores and features per block-day. Same rule.
         IsolationForestSyncer.syncIfChanged(app, db)
+        // Each nightly training run's seed and row count, so past forests can be rebuilt. Same rule.
+        TrainingRunSyncer.syncIfChanged(app, db)
         // The per-day summaries the fingerprint is learned from. Same rule.
         DailyAggregateSyncer.syncIfChanged(app, db)
     }

@@ -29,6 +29,7 @@ import com.pup.seenior.network.dto.RoutineHistorySyncRequest
 import com.pup.seenior.network.dto.RoutineSyncRequest
 import com.pup.seenior.network.dto.DailyAggregateSyncRequest
 import com.pup.seenior.network.dto.IsolationForestSyncRequest
+import com.pup.seenior.network.dto.TrainingRunSyncRequest
 import com.pup.seenior.network.dto.SamplingOutDto
 import com.pup.seenior.network.dto.SamplingSyncRequest
 import com.pup.seenior.network.dto.RoutineTimingDto
@@ -155,6 +156,13 @@ interface ApiService {
 
     // The per-day summaries the fingerprint is learned from (local Daily_Aggregates), last 90
     // days. Upserts per day and block on the server.
+    // Each nightly Isolation Forest training run's seed, row count and model version (migration 0036).
+    @PUT("seniors/{syncId}/training-runs")
+    suspend fun syncTrainingRuns(
+        @Path("syncId") syncId: String,
+        @Body body: TrainingRunSyncRequest
+    ): SamplingOutDto
+
     @PUT("seniors/{syncId}/daily-aggregates")
     suspend fun syncDailyAggregates(
         @Path("syncId") syncId: String,
