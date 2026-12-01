@@ -17,8 +17,8 @@ ML_EVIDENCE_PATTERN = (
 
 # Layer 1 evidence (migration 0033): numbers-only key=value pairs from a fixed set of keys.
 ROUTINE_EVIDENCE_PATTERN = (
-    r"^(z|gate|value|usual|mad)=[0-9]+(\.[0-9]+)?"
-    r"(;(z|gate|value|usual|mad)=[0-9]+(\.[0-9]+)?)*$"
+    r"^(z|gate|value|usual|mad|old)=[0-9]+(\.[0-9]+)?"
+    r"(;(z|gate|value|usual|mad|old)=[0-9]+(\.[0-9]+)?)*$"
 )
 ROUTINE_TRIGGERS = {"inactivity", "movement", "screen_idle"}
 

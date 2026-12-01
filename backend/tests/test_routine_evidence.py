@@ -17,9 +17,10 @@ from app.schemas.alert import AlertSeverityUpdate, RoutineEvidenceUpdate
 GOOD = "z=2.84;gate=2.50;value=4320;usual=1800;mad=600"
 MOVEMENT = "z=3.10;gate=2.50;value=0.050;usual=0.300;mad=0.050"
 OLD = "z=2.84;value=4320;usual=1800;mad=600"  # made before the gate was stored
+OLD_SCALE = "z=5.20;old=1"  # before 2026-11-16: score may be on the pre-0.6745 scale
 
 
-@pytest.mark.parametrize("value", [GOOD, MOVEMENT, OLD, "z=2.84"])
+@pytest.mark.parametrize("value", [GOOD, MOVEMENT, OLD, OLD_SCALE, "z=2.84"])
 def test_the_phone_shapes_are_accepted(value):
     assert RoutineEvidenceUpdate(senior_sync_id=uuid4(), routine_evidence=value).routine_evidence == value
 

@@ -330,15 +330,13 @@ object AlertEscalator {
     /**
      * Sends each Median-MAD alert's score, gate and figures ([RoutineEvidence]) to the cloud row
      * it already has (the `alerts` row, or its `alert_outcomes` record), the same way as
-     * [syncMlEvidence]. Older alerts are sent only from the pilot start
-     * ([RoutineEvidence.backfillable]); earlier scores may be on the pre-0.6745 scale. Never
-     * throws; the watchdog retries.
+     * [syncMlEvidence]. Every age of alert is sent; one from before the pilot start is marked
+     * `old=1` because its score may be on the pre-0.6745 scale. Never throws; the watchdog retries.
      */
     suspend fun syncRoutineEvidence(db: SeniorAppDatabase, seniorId: Int) {
         for (alert in db.alertDao().getRoutineAlerts(seniorId)) {
             if (hasStep(alert, STEP_ROUTINE_EVIDENCE_SYNCED)) continue
             if (!(alert.isSynced || hasStep(alert, STEP_OUTCOME_SYNCED))) continue
-            if (!RoutineEvidence.backfillable(alert)) continue
             val evidence = RoutineEvidence.encode(alert) ?: continue
             try {
                 SeniorCloudSync(db).withCachedSyncId { seniorSyncId ->

@@ -13,12 +13,16 @@ class RoutineEvidenceTest {
 
     /** The server's numbers-only pattern (backend `ROUTINE_EVIDENCE_PATTERN`). */
     private val serverPattern = Regex(
-        "^(z|gate|value|usual|mad)=[0-9]+(\\.[0-9]+)?(;(z|gate|value|usual|mad)=[0-9]+(\\.[0-9]+)?)*$"
+        "^(z|gate|value|usual|mad|old)=[0-9]+(\\.[0-9]+)?(;(z|gate|value|usual|mad|old)=[0-9]+(\\.[0-9]+)?)*$"
     )
+
+    private val pilotStart =
+        LocalDate.of(2026, 11, 16).atStartOfDay(ZoneId.of("Asia/Manila")).toInstant().toEpochMilli()
 
     private fun alert(trigger: String, z: Double? = 2.8412, gate: Double? = 2.5) = Alert(
         seniorId = 1, syncId = "x", triggerType = trigger, riskLevel = "medium", timeBlock = "morning",
-        deviationScore = z, readingValue = 4320.4, usualValue = 1800.0, usualSpread = 600.0, gateValue = gate
+        deviationScore = z, readingValue = 4320.4, usualValue = 1800.0, usualSpread = 600.0, gateValue = gate,
+        triggeredAt = pilotStart + 1
     )
 
     @Test
@@ -51,9 +55,14 @@ class RoutineEvidenceTest {
     }
 
     @Test
-    fun `only alerts from the pilot start are filled in afterwards`() {
-        val start = LocalDate.of(2026, 11, 16).atStartOfDay(ZoneId.of("Asia/Manila")).toInstant().toEpochMilli()
-        assertTrue(RoutineEvidence.backfillable(alert("inactivity").copy(triggeredAt = start)))
-        assertFalse(RoutineEvidence.backfillable(alert("inactivity").copy(triggeredAt = start - 1)))
+    fun `an alert from before the pilot start is sent as stored and marked old`() {
+        val old = alert("inactivity", gate = null).copy(
+            deviationScore = 5.2, readingValue = null, usualValue = null, usualSpread = null,
+            triggeredAt = pilotStart - 1
+        )
+        val text = RoutineEvidence.encode(old)!!
+        assertEquals("z=5.20;old=1", text)
+        assertTrue(serverPattern.matches(text))
+        assertFalse("old=1" in RoutineEvidence.encode(alert("inactivity"))!!)
     }
 }

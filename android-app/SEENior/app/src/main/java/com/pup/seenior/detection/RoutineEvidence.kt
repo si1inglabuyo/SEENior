@@ -18,6 +18,11 @@ import java.util.Locale
  *   how much it varies (effective MAD). Seconds for `inactivity` and `screen_idle`, a 0-1 score
  *   for `movement`. Absent on alerts made before local migration 13 to 14.
  *
+ * - `old=1`: raised before 2026-11-16. Its `z` may be on the pre-0.6745 scale (about 1.48x
+ *   higher than today's), so read it against the old gates or multiply by 0.6745. Sent as
+ *   stored, never converted on the phone, because the exact day each phone changed scale is not
+ *   recorded.
+ *
  * For an alert another signal joined, these stay the opening signal's figures (the join is
  * its own `signal_joined` step). One summary line per alert, never the reading stream. A record,
  * not a rule: nothing in detection or escalation reads it.
@@ -27,11 +32,10 @@ object RoutineEvidence {
     val TRIGGERS = setOf("inactivity", "movement", "screen_idle")
 
     /**
-     * Older alerts are filled in only from this day on: the pilot phones were all on the 0.6745
-     * scale (2026-11-13/14) by the 2026-11-16 pilot start, so a score before then may be on the
-     * old, ~1.48x higher scale and is not sent.
+     * The pilot phones were all on the 0.6745 scale (2026-11-13/14) by the 2026-11-16 pilot
+     * start; an alert before this moment is marked `old=1` because its score may not be.
      */
-    private val BACKFILL_FROM: Long = LocalDate.of(2026, 11, 16)
+    private val OLD_SCALE_BEFORE: Long = LocalDate.of(2026, 11, 16)
         .atStartOfDay(ZoneId.of("Asia/Manila")).toInstant().toEpochMilli()
 
     fun encode(alert: Alert): String? {
@@ -43,11 +47,9 @@ object RoutineEvidence {
         alert.readingValue?.let { parts += "value=${fmt(it, decimals)}" }
         alert.usualValue?.let { parts += "usual=${fmt(it, decimals)}" }
         alert.usualSpread?.let { parts += "mad=${fmt(it, decimals)}" }
+        if (alert.triggeredAt < OLD_SCALE_BEFORE) parts += "old=1"
         return parts.joinToString(";")
     }
-
-    /** Whether an alert already in the cloud may still be sent its evidence afterwards. */
-    fun backfillable(alert: Alert): Boolean = alert.triggeredAt >= BACKFILL_FROM
 
     private fun fmt(value: Double, decimals: Int = 2): String =
         String.format(Locale.US, "%.${decimals}f", kotlin.math.abs(value))
