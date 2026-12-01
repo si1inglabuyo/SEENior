@@ -83,6 +83,9 @@ private fun DemoSection(viewModel: DemoViewModel = viewModel()) {
             viewModel.simulateQuietSpell()
         }
 
+        Section("Scenario check (scenario table rows)")
+        ScenarioSection(viewModel)
+
         Section("Layer 2")
         DemoButton(
             "Run Isolation Forest",

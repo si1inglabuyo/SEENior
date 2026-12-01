@@ -23,6 +23,8 @@ from app.api.routes.barangay import _assigned_barangay, _in_barangay
 from app.db.models import (
     Contact,
     ContactType,
+    DailyAggregateRow,
+    IsolationForestScore,
     RoutineBaseline,
     RoutineBaselineHistory,
     RoutineTiming as RoutineTimingRow,
@@ -32,6 +34,8 @@ from app.db.models import (
     UserRole,
 )
 from app.db.session import get_db
+from app.schemas.daily_aggregate import DAILY_AGGREGATE_DAYS, DailyAggregateSync
+from app.schemas.isolation_forest import IF_DAYS, IsolationForestSync
 from app.schemas.sampling import SAMPLING_DAYS, SamplingOut, SamplingSync
 from app.schemas.routine import (
     HISTORY_DAYS,
@@ -346,3 +350,116 @@ async def sync_sampling(
     )
     await db.commit()
     return SamplingOut(stored=len(days))
+
+
+@router.put("/{sync_id}/isolation-forest", response_model=SamplingOut)
+async def sync_isolation_forest(
+    payload: IsolationForestSync,
+    senior: Senior = Depends(get_authenticated_senior),
+    db: AsyncSession = Depends(get_db),
+) -> SamplingOut:
+    """Stores each scored block-day's Isolation Forest result (migration 0034).
+
+    The score, threshold, flag and the six one-sided z-scores the forest saw, so the team can show
+    how Layer 2 works from the database. Upserts per day and block, keeps the last 30 days. Nothing
+    in detection or escalation reads it. No JWT; the phone proves itself with its device key.
+    """
+    if senior.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Senior not found")
+
+    today = datetime.now(timezone.utc).date()
+    if any(s.day > today + timedelta(days=1) for s in payload.scores):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="day is in the future"
+        )
+    cutoff = today - timedelta(days=IF_DAYS)
+
+    # A repeated block-day would make Postgres refuse the whole statement; the last one wins.
+    rows = {(s.day, s.time_block): s for s in payload.scores if s.day >= cutoff}
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    fields = (
+        "score", "threshold", "flagged", "z_movement", "z_inactivity",
+        "z_screen_idle", "z_unlocks", "z_steps", "is_charging", "features_estimated",
+    )
+    if rows:
+        stmt = pg_insert(IsolationForestScore).values(
+            [
+                dict(
+                    senior_id=senior.id,
+                    day=s.day,
+                    time_block=s.time_block,
+                    updated_at=now,
+                    **{f: getattr(s, f) for f in fields},
+                )
+                for s in rows.values()
+            ]
+        )
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_if_score_block_day",
+            set_={f: getattr(stmt.excluded, f) for f in (*fields, "updated_at")},
+        )
+        await db.execute(stmt)
+    await db.execute(
+        delete(IsolationForestScore).where(
+            IsolationForestScore.senior_id == senior.id, IsolationForestScore.day < cutoff
+        )
+    )
+    await db.commit()
+    return SamplingOut(stored=len(rows))
+
+
+@router.put("/{sync_id}/daily-aggregates", response_model=SamplingOut)
+async def sync_daily_aggregates(
+    payload: DailyAggregateSync,
+    senior: Senior = Depends(get_authenticated_senior),
+    db: AsyncSession = Depends(get_db),
+) -> SamplingOut:
+    """Stores the phone's per-day summaries the fingerprint is learned from (migration 0035).
+
+    One row per day and time block: movement score, longest still spell, longest screen-off spell,
+    unlocks, steps, charging, the readings behind them and whether the phone used the block in the
+    baseline. Upserts per day and block, keeps the last 90 days. Nothing in detection or escalation
+    reads it. No JWT; the phone proves itself with its device key.
+    """
+    if senior.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Senior not found")
+
+    today = datetime.now(timezone.utc).date()
+    if any(r.day > today + timedelta(days=1) for r in payload.rows):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="day is in the future"
+        )
+    cutoff = today - timedelta(days=DAILY_AGGREGATE_DAYS)
+
+    # A repeated block-day would make Postgres refuse the whole statement; the last one wins.
+    rows = {(r.day, r.time_block): r for r in payload.rows if r.day >= cutoff}
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    fields = (
+        "movement_score", "inactivity_duration", "screen_idle_duration", "screen_unlock_count",
+        "step_count", "is_charging_majority", "sample_count", "used_in_baseline",
+    )
+    if rows:
+        stmt = pg_insert(DailyAggregateRow).values(
+            [
+                dict(
+                    senior_id=senior.id,
+                    day=r.day,
+                    time_block=r.time_block,
+                    updated_at=now,
+                    **{f: getattr(r, f) for f in fields},
+                )
+                for r in rows.values()
+            ]
+        )
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_daily_aggregate_block_day",
+            set_={f: getattr(stmt.excluded, f) for f in (*fields, "updated_at")},
+        )
+        await db.execute(stmt)
+    await db.execute(
+        delete(DailyAggregateRow).where(
+            DailyAggregateRow.senior_id == senior.id, DailyAggregateRow.day < cutoff
+        )
+    )
+    await db.commit()
+    return SamplingOut(stored=len(rows))

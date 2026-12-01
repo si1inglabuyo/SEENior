@@ -66,6 +66,44 @@ object AggregateFeatures {
         )
     }
 
+    /** Short keys for [encode], in [FEATURE_NAMES] order. */
+    val ENCODED_KEYS = listOf("mov", "inact", "idle", "unlock", "steps", "chg")
+
+    /**
+     * Writes a [vector] result as `mov=-2.81;inact=3.40;idle=0.00;unlock=-1.20;steps=-2.44;chg=0`
+     * for `Daily_Aggregates.isolation_forest_features`. Two decimals, `Locale.US` so a Filipino
+     * locale cannot turn the point into a comma.
+     */
+    fun encode(vector: DoubleArray, estimated: Boolean = false): String {
+        require(vector.size == ENCODED_KEYS.size) { "Expected ${ENCODED_KEYS.size} features, got ${vector.size}" }
+        val body = ENCODED_KEYS.indices.joinToString(";") { i ->
+            val v = vector[i]
+            ENCODED_KEYS[i] + "=" + if (i == ENCODED_KEYS.lastIndex) v.toInt().toString()
+            else String.format(java.util.Locale.US, "%.2f", v)
+        }
+        // `est=1` marks features worked out afterwards ([IsolationForestFeatureBackfill]), not
+        // the ones the forest was given that night.
+        return if (estimated) "$body;$ESTIMATED_KEY=1" else body
+    }
+
+    private const val ESTIMATED_KEY = "est"
+
+    /**
+     * Reads [encode]'s string back, keyed by short name, or null if it is missing or malformed.
+     * The `est` marker, if present, is not in the map; read it with [isEstimated].
+     */
+    fun decode(encoded: String?): Map<String, Double>? {
+        if (encoded.isNullOrBlank()) return null
+        val pairs = encoded.split(";").map { it.split("=", limit = 2) }
+        if (pairs.any { it.size != 2 }) return null
+        val map = pairs.associate { (k, v) -> k to (v.toDoubleOrNull() ?: return null) } - ESTIMATED_KEY
+        return map.takeIf { it.keys == ENCODED_KEYS.toSet() }
+    }
+
+    /** Whether [encoded] was recalculated afterwards rather than saved when the block was scored. */
+    fun isEstimated(encoded: String?): Boolean =
+        encoded?.split(";")?.any { it == "$ESTIMATED_KEY=1" } == true
+
     /**
      * Whether [aggregate] was summarised from enough raw readings to trust. Thin block-days are
      * excluded from training and scoring, since once `Sensor_Data` is purged a thin summary

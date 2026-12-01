@@ -11,7 +11,11 @@ import com.pup.seenior.database.SeniorAppDatabase
 import com.pup.seenior.detection.AnomalySimulator
 import com.pup.seenior.detection.FallSimulator
 import com.pup.seenior.detection.IsolationForestDetector
+import com.pup.seenior.detection.ScenarioCheck
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Backs the Demo tab. Every button goes through the real detector for its layer (see
@@ -120,6 +124,48 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
                 "Only ${outcome.usableRows} usable block-days. Needs ${IsolationForestDetector.MIN_TRAINING_ROWS}."
             IsolationForestDetector.Outcome.SuppressedByNap -> "Inside the declared nap window. Suppressed."
             IsolationForestDetector.Outcome.AlreadyActive -> "An ml_flag alert is already open."
+        }
+    }
+
+    // ---- Scenario check: one row of the panel's scenario table against this phone's baseline ----
+
+    var scenarioInput by mutableStateOf(ScenarioCheck.Input(minuteOfDay = 15 * 60, stillMinutes = 60, screenLastOnMinutesAgo = 60))
+        private set
+
+    var scenarioOutcome by mutableStateOf<ScenarioCheck.Outcome?>(null)
+        private set
+
+    private var scenarioJob: Job? = null
+
+    /** Updates the scenario and re-checks it. Writes nothing. */
+    fun setScenario(input: ScenarioCheck.Input) {
+        scenarioInput = input.copy(
+            minuteOfDay = ((input.minuteOfDay % 1440) + 1440) % 1440,
+            stillMinutes = input.stillMinutes.coerceIn(0, 24 * 60),
+            screenLastOnMinutesAgo = input.screenLastOnMinutesAgo.coerceIn(0, 24 * 60)
+        )
+        checkScenario()
+    }
+
+    fun checkScenario() {
+        scenarioJob?.cancel()
+        val input = scenarioInput
+        scenarioJob = viewModelScope.launch {
+            val outcome = withContext(Dispatchers.Default) { ScenarioCheck.check(db, input) }
+            if (input == scenarioInput) scenarioOutcome = outcome
+        }
+    }
+
+    /** Sends the scenario's reading through the live detector, which writes and escalates as usual. */
+    fun raiseScenario() = launchDemo {
+        val findings = ScenarioCheck.raise(db, scenarioInput) ?: return@launchDemo "No senior profile found on this phone."
+        findings.created.forEach { AlertResponder.onAlertCreated(getApplication(), db, it) }
+        checkScenario()
+        when {
+            findings.created.isNotEmpty() ->
+                "Raised: " + findings.created.joinToString { "${it.triggerType} (${it.riskLevel}, z = %.2f)".format(it.deviationScore ?: 0.0) }
+            findings.upgraded.isNotEmpty() -> "An open alert of this type was upgraded to a higher risk."
+            else -> "Nothing raised. Anything past 2.5 was written as a logged note; see the working above."
         }
     }
 

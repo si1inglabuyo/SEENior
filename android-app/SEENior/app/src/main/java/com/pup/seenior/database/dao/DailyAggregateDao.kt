@@ -76,6 +76,17 @@ interface DailyAggregateDao {
     """)
     suspend fun getMostRecentBefore(seniorId: Int, timeBlock: String, notAfter: Long): DailyAggregate?
 
-    @Query("UPDATE Daily_Aggregates SET isolation_forest_score = :score WHERE aggregate_id = :aggregateId")
-    suspend fun updateIsolationForestScore(aggregateId: Int, score: Double)
+    @Query("""
+        UPDATE Daily_Aggregates
+        SET isolation_forest_score = :score, isolation_forest_features = :features
+        WHERE aggregate_id = :aggregateId
+    """)
+    suspend fun updateIsolationForestScore(aggregateId: Int, score: Double, features: String?)
+
+    /** Fills in features worked out afterwards; never overwrites ones saved at scoring time. */
+    @Query("""
+        UPDATE Daily_Aggregates SET isolation_forest_features = :features
+        WHERE aggregate_id = :aggregateId AND isolation_forest_features IS NULL
+    """)
+    suspend fun fillIsolationForestFeatures(aggregateId: Int, features: String)
 }

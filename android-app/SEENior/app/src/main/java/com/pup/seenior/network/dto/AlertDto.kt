@@ -152,3 +152,40 @@ data class SamplingDayDto(
 data class SamplingSyncRequest(val days: List<SamplingDayDto>)
 
 data class SamplingOutDto(val stored: Int)
+
+/** Mirrors backend IsolationForestScoreIn: one block-day's Isolation Forest score and the six
+ *  one-sided z-scores it was judged on. Features are null for blocks scored before v18. */
+data class IsolationForestScoreDto(
+    val day: String,
+    val timeBlock: String,
+    val score: Double,
+    val threshold: Double,
+    val flagged: Boolean,
+    val zMovement: Double?,
+    val zInactivity: Double?,
+    val zScreenIdle: Double?,
+    val zUnlocks: Double?,
+    val zSteps: Double?,
+    val isCharging: Boolean?,
+    /** True when the features were worked out afterwards, not saved when the block was scored. */
+    val featuresEstimated: Boolean = false
+)
+
+data class IsolationForestSyncRequest(val scores: List<IsolationForestScoreDto>)
+
+/** Mirrors backend DailyAggregateIn: one block-day of the phone's `Daily_Aggregates`, the figures
+ *  the Routine Fingerprint is learned from. Durations in seconds. */
+data class DailyAggregateDto(
+    val day: String,
+    val timeBlock: String,
+    val movementScore: Double,
+    val inactivityDuration: Long,
+    val screenIdleDuration: Long,
+    val screenUnlockCount: Int,
+    val stepCount: Int,
+    val isChargingMajority: Boolean,
+    val sampleCount: Int?,
+    val usedInBaseline: Boolean
+)
+
+data class DailyAggregateSyncRequest(val rows: List<DailyAggregateDto>)

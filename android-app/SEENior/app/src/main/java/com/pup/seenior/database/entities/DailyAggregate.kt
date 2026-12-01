@@ -57,5 +57,11 @@ data class DailyAggregate(
      */
     @ColumnInfo(name = "first_active_minute") val firstActiveMinute: Int? = null,
     /** Same, for the last sustained activity inside the block. */
-    @ColumnInfo(name = "last_active_minute") val lastActiveMinute: Int? = null
+    @ColumnInfo(name = "last_active_minute") val lastActiveMinute: Int? = null,
+    /**
+     * The six numbers the Isolation Forest scored this block on, in [AggregateFeatures.encode]'s
+     * `mov=..;inact=..;idle=..;unlock=..;steps=..;chg=..` form, written with the score so the cloud
+     * can show what the forest saw (local migration 17->18). Null for blocks scored before it.
+     */
+    @ColumnInfo(name = "isolation_forest_features") val isolationForestFeatures: String? = null
 )

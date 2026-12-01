@@ -6,6 +6,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.HandlerThread
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -203,6 +205,13 @@ class RecorderViewModel(application: Application) : AndroidViewModel(application
     private var listening = false
 
     /**
+     * Sensor events arrive on their own thread. On the main thread they queued behind the graph
+     * redraws, so readings reached the fall check and the graphs late and in bursts.
+     */
+    private val sensorThread = HandlerThread("recorder-sensors").also { it.start() }
+    private val sensorHandler = Handler(sensorThread.looper)
+
+    /**
      * Sensors run only while the recorder card is open (or a recording is running), so the Home
      * tab costs no battery when the card is closed.
      */
@@ -212,11 +221,11 @@ class RecorderViewModel(application: Application) : AndroidViewModel(application
         if (on) {
             window.clear()
             synchronized(lock) { restartClock() }
-            accelerometer?.let { sensorManager.registerListener(this, it, SAMPLING_PERIOD_US) }
+            accelerometer?.let { sensorManager.registerListener(this, it, SAMPLING_PERIOD_US, sensorHandler) }
             // Steps go into the CSV's Steps column (not shown on screen).
-            stepDetector?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
-            linearSensor?.let { sensorManager.registerListener(this, it, SAMPLING_PERIOD_US) }
-            gyroscope?.let { sensorManager.registerListener(this, it, SAMPLING_PERIOD_US) }
+            stepDetector?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) }
+            linearSensor?.let { sensorManager.registerListener(this, it, SAMPLING_PERIOD_US, sensorHandler) }
+            gyroscope?.let { sensorManager.registerListener(this, it, SAMPLING_PERIOD_US, sensorHandler) }
         } else {
             sensorManager.unregisterListener(this)
             synchronized(lock) {
@@ -572,6 +581,7 @@ class RecorderViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         sensorManager.unregisterListener(this)
+        sensorThread.quitSafely()
         ticker?.cancel()
         super.onCleared()
     }

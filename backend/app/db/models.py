@@ -362,6 +362,67 @@ class SamplingDay(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class IsolationForestScore(Base):
+    """One block-day's Isolation Forest result (migration 0034): the score, the threshold in force,
+    whether it flagged, and the six one-sided z-scores the forest was given.
+
+    Per-day behavioural data, under the CLAUDE.md section 11 amendment of 2026-12-01. Last 30 days.
+    The z columns are null for block-days scored before the phone kept them. Nothing in detection
+    or escalation reads it.
+    """
+
+    __tablename__ = "isolation_forest_scores"
+    __table_args__ = (
+        UniqueConstraint("senior_id", "day", "time_block", name="uq_if_score_block_day"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    senior_id: Mapped[int] = mapped_column(ForeignKey("seniors.id"), index=True)
+    day: Mapped[date] = mapped_column()
+    time_block: Mapped[str] = mapped_column(String(16))
+    score: Mapped[float] = mapped_column(Float)
+    threshold: Mapped[float] = mapped_column(Float)
+    flagged: Mapped[bool] = mapped_column()
+    z_movement: Mapped[float | None] = mapped_column(Float, nullable=True)
+    z_inactivity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    z_screen_idle: Mapped[float | None] = mapped_column(Float, nullable=True)
+    z_unlocks: Mapped[float | None] = mapped_column(Float, nullable=True)
+    z_steps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_charging: Mapped[bool | None] = mapped_column(nullable=True)
+    # Worked out afterwards against that night's baseline copy, not saved at scoring time.
+    features_estimated: Mapped[bool] = mapped_column(default=False, server_default="false")
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class DailyAggregateRow(Base):
+    """One block-day of the phone's `Daily_Aggregates` (migration 0035): the five figures the
+    Routine Fingerprint is learned from, charging, the readings behind them, and whether the phone
+    used the block in the baseline.
+
+    Per-day behavioural data, under the CLAUDE.md section 11 amendment of 2026-12-01. Last 90 days.
+    `Sensor_Data` still never leaves the phone. Nothing in detection or escalation reads it.
+    """
+
+    __tablename__ = "daily_aggregates"
+    __table_args__ = (
+        UniqueConstraint("senior_id", "day", "time_block", name="uq_daily_aggregate_block_day"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    senior_id: Mapped[int] = mapped_column(ForeignKey("seniors.id"), index=True)
+    day: Mapped[date] = mapped_column()
+    time_block: Mapped[str] = mapped_column(String(16))
+    movement_score: Mapped[float] = mapped_column(Float)
+    inactivity_duration: Mapped[int] = mapped_column()
+    screen_idle_duration: Mapped[int] = mapped_column()
+    screen_unlock_count: Mapped[int] = mapped_column()
+    step_count: Mapped[int] = mapped_column()
+    is_charging_majority: Mapped[bool] = mapped_column()
+    sample_count: Mapped[int | None] = mapped_column(nullable=True)
+    used_in_baseline: Mapped[bool] = mapped_column()
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class RoutineBaselineHistory(Base):
     """One day's copy of the Routine Fingerprint (migration 0024), so the family app and the
     dashboard can show how a routine was learned.

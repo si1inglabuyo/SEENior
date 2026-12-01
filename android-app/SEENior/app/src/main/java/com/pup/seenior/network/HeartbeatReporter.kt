@@ -55,6 +55,10 @@ object HeartbeatReporter {
         RoutineSyncer.syncIfChanged(app, db)
         // Counts of 5-minute readings per day, for the sampling evidence. Same rule.
         SamplingSyncer.syncIfChanged(app, db)
+        // Isolation Forest scores and features per block-day. Same rule.
+        IsolationForestSyncer.syncIfChanged(app, db)
+        // The per-day summaries the fingerprint is learned from. Same rule.
+        DailyAggregateSyncer.syncIfChanged(app, db)
     }
 
     /**

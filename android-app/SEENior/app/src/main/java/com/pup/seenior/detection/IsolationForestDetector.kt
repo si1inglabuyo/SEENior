@@ -112,8 +112,13 @@ object IsolationForestDetector {
             // A thin block keeps a null score ("never judged") rather than a number nobody should trust.
             if (!AggregateFeatures.isUsable(aggregate, onboarding)) continue
 
-            val score = forest.score(AggregateFeatures.vector(aggregate, baselines))
-            dailyAggregateDao.updateIsolationForestScore(aggregate.aggregateId, score)
+            val features = AggregateFeatures.vector(aggregate, baselines)
+            val score = forest.score(features)
+            // The features are kept with the score: the baseline moves nightly, so they could not
+            // be worked out again later. IsolationForestSyncer sends both to the cloud.
+            dailyAggregateDao.updateIsolationForestScore(
+                aggregate.aggregateId, score, AggregateFeatures.encode(features)
+            )
             scored += aggregate to score
         }
 

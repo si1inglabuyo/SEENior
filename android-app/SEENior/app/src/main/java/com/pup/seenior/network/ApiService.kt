@@ -27,6 +27,8 @@ import com.pup.seenior.network.dto.RoutineDto
 import com.pup.seenior.network.dto.RoutineHistoryDto
 import com.pup.seenior.network.dto.RoutineHistorySyncRequest
 import com.pup.seenior.network.dto.RoutineSyncRequest
+import com.pup.seenior.network.dto.DailyAggregateSyncRequest
+import com.pup.seenior.network.dto.IsolationForestSyncRequest
 import com.pup.seenior.network.dto.SamplingOutDto
 import com.pup.seenior.network.dto.SamplingSyncRequest
 import com.pup.seenior.network.dto.RoutineTimingDto
@@ -141,6 +143,22 @@ interface ApiService {
     suspend fun syncSampling(
         @Path("syncId") syncId: String,
         @Body body: SamplingSyncRequest
+    ): SamplingOutDto
+
+    // Every scored block-day's Isolation Forest score and its six features, last 30 days.
+    // Upserts per day and block on the server.
+    @PUT("seniors/{syncId}/isolation-forest")
+    suspend fun syncIsolationForest(
+        @Path("syncId") syncId: String,
+        @Body body: IsolationForestSyncRequest
+    ): SamplingOutDto
+
+    // The per-day summaries the fingerprint is learned from (local Daily_Aggregates), last 90
+    // days. Upserts per day and block on the server.
+    @PUT("seniors/{syncId}/daily-aggregates")
+    suspend fun syncDailyAggregates(
+        @Path("syncId") syncId: String,
+        @Body body: DailyAggregateSyncRequest
     ): SamplingOutDto
 
     @POST("seniors/{syncId}/heartbeat")
